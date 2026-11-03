@@ -7,7 +7,7 @@ let settings = null;
 let cravings = [];     // { ts, tag?, outcome? }
 let dataLoaded = false;
 let overlay = null;    // the open sheet or panel, with its form state
-let ui = { range: 'week', scoreOpen: 0, phaseOpen: null, readTs: null, learnOpen: null, zoom: 24, bodyOpen: null, pick: 'none', coachOpen: false, planWhy: false };
+let ui = { range: 'week', scoreOpen: 0, phaseOpen: null, readTs: null, learnOpen: null, zoom: 24, bodyOpen: null, pick: 'none', coachOpen: false, planWhy: false, whatIfWhy: false };
 let toastTimer = null, cravingTimer = null;
 let lastFlip = 0;      // when a pouch last went in or out, to ignore a double tap
 
@@ -173,16 +173,22 @@ function tailData(c) {
 function tailDial(c, opt) {
   const { size, mid, inner, rim, perNg, maxW, reach } = TAIL, d = tailData(c);
   const width = v => clamp(v * perNg, 1.5, maxW);
-  const key = (opt.empty ? 'e' : c.after ? 'a' : c.active ? 'i' + c.active.inTs : 'o' + (entries.at(-1) || {}).outTs);
+  // On What if: the level with one more pouch, whose extra shows in white beyond the mint.
+  const over = opt.adds ? levelSeries(projected(c).concat([opt.adds]), d.head, d.head + 36 * HOUR, c.now, settings) : null;
+  const key = (opt.tag || '') + (opt.empty ? 'e' : c.after ? 'a' : c.active ? 'i' + c.active.inTs : 'o' + (entries.at(-1) || {}).outTs);
   const animate = ui.tailKey !== key;
   ui.tailKey = key;
   const pts = d.series.filter(p => p[0] <= d.head + reach && (p[0] <= (d.clearTs || Infinity) || p[0] <= c.now));
   const a0 = tailAngle(d.head), angleOf = ts => a0 + (ts - d.head) / (12 * HOUR) * 2 * Math.PI;
   let tail = '', glow = '';
-  const showTail = !opt.empty && pts.length > 1 && (c.active || d.cur >= 0.5);
+  const showTail = !opt.empty && (over || (pts.length > 1 && (c.active || d.cur >= 0.5)));
   if (showTail) {
     const fall0 = d.series[d.peak][0], fall1 = pts.at(-1)[0];
     const band = run => 'M' + run.map(p => tailPoint(inner + width(p[1]), angleOf(p[0]))).concat(run.map(p => tailPoint(inner, angleOf(p[0]))).reverse()).join('L') + 'Z';
+    if (over) {
+      const inReach = over.filter(p => p[0] <= d.head + reach), end = inReach.reduce((n, p, i) => p[1] >= 0.5 ? i : n, 0);
+      tail += '<path d="' + band(inReach.slice(0, end + 2)) + '" fill="var(--text)"/>';
+    }
     const rise = pts.slice(0, Math.max(0, pts.findIndex(p => p[0] === fall0)) + 1);
     if (rise.length > 1) tail += '<path d="' + band(rise) + '" fill="var(--text)"/>';
     const fall = pts.slice(Math.max(0, rise.length - 1));
@@ -215,7 +221,14 @@ function tailDial(c, opt) {
   }
   const hand = !showTail || c.active ? '' : '<path class="dial-now" d="M' + tailPoint(inner - 5, tailAngle(c.now)) + 'L' + tailPoint(inner + maxW + 1, tailAngle(c.now)) + '"/>';
   return '<div class="dial' + (opt.compact ? ' compact' : '') + '">' + glow + '<svg class="dial-face' + (animate ? ' draw' : '') + '" viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="' + esc(opt.label || 'The nicotine in you, leaving') + '">' + ticks + line + tail + hand + '</svg>' +
-    '<div class="dial-center">' + opt.center + '</div>' + (opt.corners && showTail ? tailCorners(d) : '') + '</div>';
+    '<div class="dial-center">' + opt.center + '</div>' + (opt.corners && showTail ? tailCorners(over ? tailCrossings(over, c.now) : d) : '') + '</div>';
+}
+
+// When a series last falls past each mark, for a tail that may rise again first.
+function tailCrossings(series, now) {
+  const ahead = series.filter(p => p[0] >= now);
+  const cross = lim => { const i = ahead.reduce((n, p, k) => p[1] >= lim ? k : n, -1); return i >= 0 && ahead[i + 1] ? ahead[i + 1][0] : null; };
+  return { lowTs: cross(LOW_NGML), clearTs: cross(0.5) };
 }
 
 // The two times the tail passes, in the dial's corners, and what they assume, underneath.
@@ -456,15 +469,14 @@ function showReading() {
 function timeAxis(from, to, now) {
   const hours = (to - from) / HOUR, step = hours > 18 ? 6 : hours > 9 ? 3 : 2;
   const pct = t => (t - from) / (to - from) * 100;
-  const atStart = pct(now) < 3; // Now sits at the left edge on What if, and needs more room.
   let s = '';
   for (let t = dayStart(from); t < to; t += step * HOUR) {
     const p = pct(t);
-    if (p < (atStart ? 16 : 6) || p > 94 || Math.abs(t - now) < (to - from) * 0.1) continue;
+    if (p < 6 || p > 94 || Math.abs(t - now) < (to - from) * 0.1) continue;
     s += '<span style="left:' + p.toFixed(1) + '%">' + fmtTime(t) + '</span>';
   }
   const n = pct(now);
-  s += '<span style="left:' + n.toFixed(1) + '%;color:var(--text);' + (n < 3 ? 'transform:none' : '') + '">Now</span>';
+  s += '<span style="left:' + n.toFixed(1) + '%;color:var(--text)">Now</span>';
   return '<div class="xaxis">' + s + '</div>';
 }
 
@@ -653,20 +665,6 @@ function viewWhatIf(c) {
   const labels = { none: 'No more today', now: c.active ? 'One straight after' : 'One now', wait: 'Wait until ' + fmtTime(waitAt) };
   const opts = ['none', 'now', 'wait'].map(o => '<button class="' + (k === o ? 'on' : '') + '" aria-pressed="' + !!(k === o) + '" data-act="pick" data-k="' + o + '" style="min-height:48px">' + labels[o] + '</button>').join('');
 
-  // Curves for the rest of today: your choice solid, no more dashed.
-  const W = 300, H = 120, top = chartTop(Math.max(15, usual || 0, ...F.now.s.map(q => q[1]), ...F.wait.s.map(q => q[1])));
-  const x = t => ((t - c.now) / (to - c.now) * W).toFixed(1), y = v => (H - Math.min(v, top) / top * H).toFixed(1);
-  const path = pts => pts.map((q, i) => (i ? 'L' : 'M') + x(q[0]) + ' ' + y(q[1])).join(' ');
-  const svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" style="display:block;width:100%;height:' + H + 'px" aria-hidden="true">' +
-    (usual ? '<line x1="0" x2="' + W + '" y1="' + y(usual) + '" y2="' + y(usual) + '" stroke="var(--muted)" stroke-dasharray="2 4" vector-effect="non-scaling-stroke"/>' : '') +
-    '<path d="' + path(n.s) + '" fill="none" stroke="#5EE0B0" stroke-width="2" stroke-dasharray="4 4" opacity="0.7" vector-effect="non-scaling-stroke"/>' +
-    (k === 'none' ? '' : '<path d="' + path(f.s) + '" fill="none" stroke="#F5A04A" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>') + '</svg>';
-  const axis = timeAxis(c.now, to, c.now);
-  const tickStep = top <= 20 ? 10 : top <= 60 ? 20 : 50, yTicks = [];
-  for (let v = 0; v <= top; v += tickStep) yTicks.push('<span style="top:' + (100 - v / top * 100) + '%">' + v + '</span>');
-  const bedL = Math.max(0, (bed - 4 * HOUR - c.now) / (to - c.now) * 100), bedR = Math.min(100, (bed - c.now) / (to - c.now) * 100);
-  const bedBar = bedR > bedL ? '<div style="position:relative;height:4px;margin-top:6px"><span style="position:absolute;left:' + bedL + '%;width:' + (bedR - bedL) + '%;top:0;height:4px;border-radius:2px;background:#9AA6FF"></span></div>' : '';
-
   const amber = 'var(--warn)', green = 'var(--accent)', soft = 'var(--soft)';
   const brain = !f.e
     ? { tag: 'Ride it out', c: amber, text: n.backFrom ? (c.now >= n.backFrom ? 'Craving has likely come back: it usually returns 60 to 90 minutes after a pouch goes in, and yours went in at ' + fmtTime(last.inTs) + '.' : 'Craving likely back from about ' + fmtTime(n.backFrom) + ' to ' + fmtTime(n.backTo) + '.') + ' It peaks and passes, with or without a pouch.' : 'Cravings pass with or without a pouch.' }
@@ -694,13 +692,17 @@ function viewWhatIf(c) {
   // No more is best for sleep and the plan. If the craving is strong, waiting beats one
   // now for the gap, but a later pouch leaves more in you at bedtime: say both.
   const under = target !== null ? target - (c.plan.mode === 'strength' ? n.mg : n.count) : null;
-  const sugWhy = 'You go to bed at about ' + n.bed.toFixed(1) + ' ng/mL' + (under > 0 ? ', and ' + under + (unit || (under === 1 ? ' pouch' : ' pouches')) + ' under your plan today' : '') + '. If the craving is strong, waiting until ' + fmtTime(waitAt) + ' keeps to your gap.' +
+  const sugNow = 'You go to bed at about ' + n.bed.toFixed(1) + ' ng/mL' + (under > 0 ? ', and ' + under + (unit || (under === 1 ? ' pouch' : ' pouches')) + ' under your plan today' : '') + '.';
+  const sugWhy = 'If the craving is strong, waiting until ' + fmtTime(waitAt) + ' keeps to your gap.' +
     (F.wait.bed > F.now.bed + 0.05 ? ' It does not help sleep: a later pouch leaves about ' + F.wait.bed.toFixed(1) + ' ng/mL at bedtime, against ' + F.now.bed.toFixed(1) + ' for one now.' : '');
+  const center = '<div class="label dial-state">' + esc(bedLabel) + '</div><div class="hero-num">' + f.bed.toFixed(1) + '</div><div class="small">ng/mL, estimate</div>' +
+    '<div class="dial-level"' + (target !== null && used > target ? ' style="color:var(--warn)"' : '') + '>' + (target !== null ? used + unit + ' of ' + target + unit + ' today' : f.count + ' today') + '</div>';
   return header('What if', fmtTime(c.now) + (last ? ' · last pouch in at ' + fmtTime(last.inTs) : '') + ' · about ' + fmtNg(levelNow(base, c.now, 'mid')) + ' ng/mL now', 'nicotine') +
     '<div class="segment" style="grid-template-columns:repeat(3,1fr)">' + opts + '</div>' +
-    '<div class="card"><div class="lvl-plot"><div class="lvl-y" style="height:120px">' + yTicks.join('') + '</div><div style="min-width:0">' + svg + bedBar + axis + '</div></div><div class="small" style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px">' +
-    (k === 'none' ? '' : '<span>Solid: ' + labels[k].toLowerCase() + '</span>') + '<span>Dashed: no more</span>' + (usual ? '<span>Dots: your usual, ' + fmtNg(usual) + ' ng/mL</span>' : '') + '<span>Blue bar: 4 h before bed</span></div></div>' +
-    '<div class="card coach"><div class="label accent">Suggestion</div><div class="strong" style="font-size:16px;margin-top:6px;line-height:1.35">If you can, no more today.</div><div class="body" style="color:var(--soft);margin-top:6px">' + esc(sugWhy) + '</div></div>' +
+    tailDial(c, { center, corners: true, compact: true, adds: f.e, tag: k, label: labels[k] + ': the nicotine in you over the next hours' }) +
+    '<div class="dial-words"><span>' + (f.e ? 'White is what this pouch adds to the tail. ' : 'If you take no more today. ') + 'Times are an estimate.</span></div>' +
+    '<div class="coach-tile"><button class="coach-main" data-act="whatIfWhy" aria-expanded="' + !!ui.whatIfWhy + '"><span class="coach-title">If you can, no more today.</span><span class="coach-benefit">' + esc(sugNow) + '</span><span class="coach-why">' + (ui.whatIfWhy ? 'Less' : 'Why') + chevron(ui.whatIfWhy) + '</span></button>' +
+    (ui.whatIfWhy ? '<div class="coach-more">' + esc(sugWhy) + '</div>' : '') + '</div>' +
     '<div class="label section" role="heading" aria-level="2">What changes · ' + esc(labels[k]) + '</div><div class="list">' + rows + '</div>' +
     '<div class="small">Each choice is your usual pouch, ' + esc(p.name) + ', for ' + c.usualMin + ' minutes. Estimates from your log and peer-reviewed studies, mostly of smokers and snus users. Information, not medical advice.</div>';
 }
@@ -1322,6 +1324,7 @@ const actions = {
     toast('Plan changed', snap);
   },
   planWhyToggle() { ui.planWhy = !ui.planWhy; render(); },
+  whatIfWhy() { ui.whatIfWhy = !ui.whatIfWhy; render(); },
   nudge(t) {
     const k = t.dataset.k, next = Number(overlay[k]) + Number(t.dataset.m) * MIN;
     if (next > Date.now()) { showError('times must be in the past'); return; }
@@ -1479,7 +1482,7 @@ function route() { const r = location.hash.slice(1); return VIEWS[r] ? r : 'now'
 function render() {
   const r = route(), c = context();
   $view.innerHTML = VIEWS[r](c);
-  document.body.dataset.mood = r === 'plan' ? 'away' : r === 'nicotine' ? (c.active ? 'in' : c.after ? 'free' : 'away') : r !== 'now' ? 'calm' : c.active ? 'in' : c.after ? 'free' : c.plan && (c.plan.mode === 'count' ? c.todayStats.count > c.plan.targets.count : c.todayStats.mg > c.plan.targets.mg) ? 'over' : 'away';
+  document.body.dataset.mood = r === 'plan' ? 'away' : r === 'nicotine' ? (c.active ? 'in' : c.after ? 'free' : 'away') : r === 'whatif' ? (c.active || ui.pick !== 'none' ? 'in' : c.after ? 'free' : 'away') : r !== 'now' ? 'calm' : c.active ? 'in' : c.after ? 'free' : c.plan && (c.plan.mode === 'count' ? c.todayStats.count > c.plan.targets.count : c.todayStats.mg > c.plan.targets.mg) ? 'over' : 'away';
   if (r === 'nicotine') showReading();
   $tabs.querySelectorAll('[data-tab]').forEach(a => {
     a.classList.toggle('on', a.dataset.tab === r);
