@@ -38,7 +38,8 @@ function pricesKnown(settings) { return settings.products.some(p => pricePerPouc
 function entriesBetween(entries, from, to) { return entries.filter(e => e.inTs >= from && e.inTs < to); }
 
 function usualMinutes(entries) {
-  const d = entries.filter(e => e.outTs).slice(-20).map(e => (e.outTs - e.inTs) / MIN);
+  // Measured pouches only: an estimate is itself the usual, and would just repeat it.
+  const d = entries.filter(e => e.outTs && !e.est).slice(-20).map(e => (e.outTs - e.inTs) / MIN);
   return clamp(Math.round(median(d) || 30), 5, 120);
 }
 
@@ -58,7 +59,7 @@ function dayStats(entries, settings, day, now) {
     day, list,
     count: list.length,
     mg: list.reduce((s, e) => s + e.mg, 0),
-    durations: list.filter(e => e.outTs).map(e => (e.outTs - e.inTs) / MIN),
+    durations: list.filter(e => e.outTs && !e.est).map(e => (e.outTs - e.inTs) / MIN),
     timeIn: list.reduce((s, e) => s + ((e.outTs || now) - e.inTs), 0),
     gaps: gaps.filter(g => g >= 0),
     firstAfterWake: first !== null && first >= 0 ? first : null,

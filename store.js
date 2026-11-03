@@ -24,7 +24,7 @@ const store = {
 
 // Accepts rows from local storage or a backup file (dates may be strings)
 // and returns clean, sorted entries.
-// Each entry is { inTs, outTs, mg } plus optional productId and tag. The older
+// Each entry is { inTs, outTs, mg } plus optional productId, tag and est (time in was estimated, not measured). The older
 // version of the app reads the same three core fields, so data stays compatible.
 function normalize(rows) {
   return rows.map(r => {
@@ -35,6 +35,7 @@ function normalize(rows) {
     };
     if (r.productId) e.productId = String(r.productId);
     if (r.tag) e.tag = String(r.tag);
+    if (r.est) e.est = true;
     return e;
   }).filter(e => !isNaN(e.inTs) && !isNaN(e.mg)).sort((a, b) => a.inTs - b.inTs);
 }

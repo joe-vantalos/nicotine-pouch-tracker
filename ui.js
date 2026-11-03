@@ -17,7 +17,7 @@ const $toast = document.getElementById('toast');
 const $tabs = document.getElementById('tabs');
 const $importFile = document.getElementById('importFile');
 
-const APP_VERSION = '2.0.0-rc.3';
+const APP_VERSION = '2.0.0-rc.4';
 const TAGS = ['Work', 'After food', 'Drinking', 'Stress', 'Boredom', 'Habit'];
 const ICON_BACK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
 const ICON_CLOSE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>';
@@ -47,9 +47,9 @@ function persist() {
 function snapshot() { return JSON.stringify({ entries, settings, cravings }); }
 function restore(snap) { const s = JSON.parse(snap); entries = s.entries; settings = s.settings; cravings = s.cravings; persist(); render(); }
 
-function toast(text, undoSnap, isError) {
+function toast(text, undoSnap, isError, adjustIn) {
   clearTimeout(toastTimer);
-  $toast.innerHTML = '<div class="toast' + (isError ? ' error' : '') + '"><span>' + esc(text) + '</span>' + (undoSnap ? '<button data-act="undo">Undo</button>' : '') + '</div>';
+  $toast.innerHTML = '<div class="toast' + (isError ? ' error' : '') + '"><span>' + esc(text) + '</span>' + (undoSnap ? '<button data-act="undo">Undo</button>' : '') + (adjustIn ? '<button class="quiet" data-act="openEdit" data-in="' + adjustIn + '">Adjust</button>' : '') + '</div>';
   $toast.dataset.snap = undoSnap || '';
   toastTimer = setTimeout(() => { $toast.innerHTML = ''; }, isError ? 9000 : 6000);
 }
@@ -117,7 +117,7 @@ function projected(c) {
 function viewFirstRun(c) {
   return headerNow(fmtDay(c.now) + ' · ' + fmtTime(c.now), 'Getting started') +
     '<div class="hero">' + tailDial(c, { empty: true, center: '<div class="strong dial-first" role="heading" aria-level="1">Log your first pouch.</div><div class="small">One tap in, one tap out.</div>' }) +
-    '<button class="btn primary full" style="margin-top:14px" data-act="putIn"' + (dataLoaded ? '' : ' disabled') + '>Put in ' + esc(c.usual.name) + '</button></div>' + baselineCard(c);
+    logButtons(c) + '</div>' + baselineCard(c);
 }
 
 function viewNow(c) {
@@ -281,6 +281,13 @@ function weekStrip(c) {
   return s + '</div>' + (first === null ? '' : '<div class="small" style="text-align:center;margin-top:6px">Ring: hours below ' + LOW_NGML + ' ng/mL. Number: pouches.</div>') + '</div>';
 }
 
+// The two ways to log, side by side and the same size. Whichever moment you remember, one tap.
+function logButtons(c) {
+  const off = dataLoaded ? '' : ' disabled';
+  return '<div class="row log-row"><button class="btn primary log-btn" data-act="putIn"' + off + '><span>Put in</span><span class="log-sub">' + esc(c.usual.name) + '</span></button>' +
+    '<button class="btn outline log-btn" data-act="tookOut"' + off + '><span>Took one out</span><span class="log-sub">Counts as ' + c.usualMin + 'm in</span></button></div>';
+}
+
 function pouchCard(c) {
   const level = '<div class="dial-level">' + esc(tailLevel(c)) + '</div>';
   if (c.active) {
@@ -306,8 +313,7 @@ function pouchCard(c) {
   const center = '<div class="label dial-state">No pouch in</div><div class="hero-num">' + since + '</div><div class="small">since the last one</div>' + level;
   return '<div class="hero">' + tailLink(c, tailDial(c, { center, corners: true, label, rim })) +
     coachLine(c) +
-    '<div class="row" style="margin-top:12px"><button class="btn primary log-btn" data-act="putIn"' + (dataLoaded ? '' : ' disabled') + '><span>Put in</span><span class="log-sub">' + esc(c.usual.name) + '</span></button>' +
-    '<button class="btn outline accent-line craving-btn" data-act="openCraving">I\'m craving</button></div>' + longestLine(c) + '</div>';
+    logButtons(c) + '<button class="btn outline accent-line craving-btn" data-act="openCraving">I\'m craving</button>' + longestLine(c) + '</div>';
 }
 
 function baselineCard(c) {
@@ -393,10 +399,10 @@ function logList(list, c) {
     const p = productFor(e, settings), i = entries.indexOf(e);
     const prev = i > 0 ? entries[i - 1] : null;
     const gap = prev && prev.outTs && dayStart(prev.inTs) === dayStart(e.inTs) ? 'gap before ' + fmtMin((e.inTs - prev.outTs) / MIN) : 'first of the day';
-    const detail = [p.id === settings.usualProductId ? null : p.name, gap, e.tag].filter(Boolean).map(esc).join(' · ');
+    const detail = [p.id === settings.usualProductId ? null : p.name, gap, e.tag, e.est ? 'time estimated' : null].filter(Boolean).map(esc).join(' · ');
     s += '<button class="list-row" data-act="openEdit" data-in="' + e.inTs + '"><div>' +
       '<div style="font-size:14px;font-weight:600;font-variant-numeric:tabular-nums">' + fmtTime(e.inTs) + ' – ' + (e.outTs ? fmtTime(e.outTs) : 'now') + '</div><div class="small">' + detail + '</div></div>' +
-      '<div style="font-size:14px;font-weight:600;color:' + (e.outTs ? 'var(--soft)' : 'var(--text)') + '">' + (e.outTs ? fmtMin((e.outTs - e.inTs) / MIN) : 'In') + '</div></button>';
+      '<div style="font-size:14px;font-weight:600;color:' + (e.outTs ? 'var(--soft)' : 'var(--text)') + '">' + (e.outTs ? (e.est ? 'about ' : '') + fmtMin((e.outTs - e.inTs) / MIN) : 'In') + '</div></button>';
   });
   return s + '</div>';
 }
@@ -933,7 +939,7 @@ function viewHistory(c) {
     '<div class="ticks" style="height:' + CHART_H + 'px;gap:' + (n === 7 ? 10 : 3) + 'px">' + st.days.map(dayCol).join('') + '</div>' +
     '<div class="axis"><span>' + fmtDay(from) + '</span><span>Today</span></div>' +
     '<div class="small" style="margin-top:6px">One tick per pouch' + (mgMode ? ', sized by mg' : '') + (tgts.some(x => x !== null) ? '. The line marks the plan.' : '.') + '</div></div>' +
-    '<div class="grid2">' + planStat('Time in', fmtMin(st.avgDuration), 'Average per pouch') + belowLow + '</div>' +
+    '<div class="grid2">' + planStat('Time in', fmtMin(st.avgDuration), 'Average per measured pouch') + belowLow + '</div>' +
     '<div class="label section" role="heading" aria-level="2">Days</div><div class="list">' + days + '</div>';
 }
 
@@ -999,7 +1005,17 @@ function toLocalInput(ts) {
   return d.toISOString().slice(0, 16);
 }
 
+// The + button: the two one-tap logs first, the full form one tap behind them.
+function overlayLogQuick(c) {
+  const head = '<div class="sheet"><div class="grab"></div><div class="row"><div class="h1" role="heading" aria-level="1" style="font-size:20px">Log a pouch</div>' + closeBtn() + '</div>';
+  const more = '<button class="linkish" style="align-self:center" data-act="logMore">Different product or time</button></div>';
+  if (c.active) return head + '<button class="btn primary full" data-act="takeOut">Take out</button>' + more;
+  return head + '<button class="btn primary full log-big" data-act="putIn"><span>Put in now</span><span class="log-sub">' + esc(c.usual.name) + '. Starts the timer.</span></button>' +
+    '<button class="btn outline full log-big" data-act="tookOut"><span>Took one out just now</span><span class="log-sub">' + esc(c.usual.name) + '. Counts as your usual ' + c.usualMin + 'm in.</span></button>' + more;
+}
+
 function overlayLog(c) {
+  if (overlay.quick) return overlayLogQuick(c);
   const o = overlay, p = settings.products.find(x => x.id === o.productId) || c.usual;
   const durs = [[c.usualMin, 'Usual ' + c.usualMin + 'm'], [20, '20m'], [45, '45m'], [-1, 'Still in']];
   const blocked = o.when === 'now' && c.active;
@@ -1029,6 +1045,7 @@ function overlayEdit(c) {
     '<div class="field"><div class="label">In</div><input type="datetime-local" aria-label="In time" value="' + toLocalInput(o.inTs) + '" data-bind="inTs"></div>' + nudges('inTs') +
     '<div class="field"><div class="label">Out</div><input type="datetime-local" aria-label="Out time" value="' + (o.outTs ? toLocalInput(o.outTs) : '') + '" data-bind="outTs"></div>' + (o.outTs ? nudges('outTs') : '') +
     '<div class="row body"><span>In for</span><span style="color:var(--text)">' + (dur === null ? 'still in' : dur < 0 ? 'out is before in' : fmtMin(dur)) + '</span></div>' +
+    (o.est ? '<div class="small">This time is estimated from your usual. Change it if you know better.</div>' : '') +
     '<div class="label">Why (optional)</div>' + tagChoices(o.tag) +
     '<div class="row"><button class="btn danger" data-act="deleteEntry">' + (o.confirmDelete ? 'Tap again' : 'Delete') + '</button><button class="btn primary flex" data-act="saveEdit"' + (dur !== null && dur < 0 ? ' disabled' : '') + '>Save changes</button></div></div>';
 }
@@ -1140,6 +1157,12 @@ function addEntry(e) {
   useFromTin(e.productId);
 }
 
+// After a pouch-free stretch: the days are not lost. Empty when there is nothing to say.
+function keptDays(free) {
+  const days = free && !aftercareState(entries, settings, Date.now()) ? Math.floor(free.sinceMs / DAY) : 0;
+  return days ? 'Logged. Your ' + days + ' day' + (days === 1 ? '' : 's') + ' stay on record.' : '';
+}
+
 const actions = {
   undo() { const s = $toast.dataset.snap; if (s) restore(s); $toast.innerHTML = ''; },
   close() { close(); },
@@ -1149,11 +1172,25 @@ const actions = {
   putIn() {
     if (Date.now() - lastFlip < 1500) return;
     lastFlip = Date.now();
-    const snap = snapshot(), p = usualProduct(settings);
+    const snap = snapshot(), p = usualProduct(settings), free = aftercareState(entries, settings, Date.now());
     addEntry({ inTs: Date.now(), outTs: null, mg: p.mg, productId: p.id });
-    if (persist()) toast(p.name + ' in', snap);
-    render();
+    if (persist()) toast(keptDays(free) || p.name + ' in', snap);
+    if (overlay) close(); else render();
   },
+  // Logged at the moment it comes out. The time in was not measured, so it counts as your
+  // usual, is marked as an estimate, and starts no earlier than the last pouch came out.
+  tookOut() {
+    if (entries.some(e => e.outTs === null) || Date.now() - lastFlip < 1500) return;
+    lastFlip = Date.now();
+    const now = Date.now(), snap = snapshot(), p = usualProduct(settings), free = aftercareState(entries, settings, now);
+    const prev = entries.filter(e => e.outTs).at(-1), usual = usualMinutes(entries) * MIN;
+    const inTs = Math.min(now - MIN, Math.max(now - usual, prev ? prev.outTs + MIN : 0));
+    const e = { inTs, outTs: now, mg: p.mg, productId: p.id, est: true };
+    addEntry(e);
+    if (persist()) toast(keptDays(free) || 'Logged, about ' + fmtMin((now - e.inTs) / MIN) + ' in', snap, false, e.inTs);
+    if (overlay) close(); else render();
+  },
+  logMore() { const c = context(); overlay.quick = false; overlay.when = c.active ? 'earlier' : 'now'; renderOverlay(); },
   takeOut() {
     const a = entries.find(e => e.outTs === null);
     if (!a || Date.now() - lastFlip < 1500) return;
@@ -1161,15 +1198,15 @@ const actions = {
     const snap = snapshot();
     a.outTs = Date.now();
     if (persist()) toast('Out after ' + fmtMin((a.outTs - a.inTs) / MIN), snap);
-    render();
+    if (overlay) close(); else render();
   },
   openLog() {
     const c = context();
-    open('log', { productId: c.usual.id, when: c.active ? 'earlier' : 'now', inTs: Date.now() - HOUR, dur: c.usualMin, tag: null });
+    open('log', { quick: true, productId: c.usual.id, when: c.active ? 'earlier' : 'now', inTs: Date.now() - c.usualMin * MIN, dur: c.usualMin, tag: null });
   },
   logForDay() {
     const c = context(), d = overlay.day;
-    open('log', { productId: c.usual.id, when: 'earlier', inTs: d === c.today ? Date.now() - HOUR : d + 12 * HOUR, dur: c.usualMin, tag: null });
+    open('log', { productId: c.usual.id, when: 'earlier', inTs: d === c.today ? Date.now() - c.usualMin * MIN : d + 12 * HOUR, dur: c.usualMin, tag: null });
   },
   pickProduct(t) { overlay.productId = t.dataset.id; renderOverlay(); },
   pickTag(t) { overlay.tag = overlay.tag === t.dataset.t ? null : t.dataset.t; renderOverlay(); },
@@ -1187,18 +1224,19 @@ const actions = {
       const still = o.dur === -1;
       if (still && entries.some(e => e.outTs === null)) { showError('a pouch is already in'); return; }
       const outTs = still ? null : Math.min(Date.now(), inTs + Math.max(1, Number(o.dur) || 30) * MIN);
-      addEntry({ inTs, outTs, mg: p.mg, productId: p.id, ...(o.tag ? { tag: o.tag } : {}) });
+      // Left on the usual, the time in is an estimate, not something you told it.
+      const est = !still && Number(o.dur) === usualMinutes(entries);
+      addEntry({ inTs, outTs, mg: p.mg, productId: p.id, ...(o.tag ? { tag: o.tag } : {}), ...(est ? { est: true } : {}) });
     }
     if (persist()) {
-      const days = free && !aftercareState(entries, settings, Date.now()) ? Math.floor(free.sinceMs / DAY) : 0;
-      toast(days ? 'Logged. Your ' + days + ' day' + (days === 1 ? '' : 's') + ' stay on record.' : 'Logged ' + p.name, snap);
+      toast(keptDays(free) || 'Logged ' + p.name, snap);
     }
     close();
   },
   openEdit(t) {
     const e = findEntry(t.dataset.in);
     if (!e) return;
-    open('edit', { ref: e.inTs, inTs: e.inTs, outTs: e.outTs, productId: productFor(e, settings).id, tag: e.tag || null, confirmDelete: false });
+    open('edit', { ref: e.inTs, inTs: e.inTs, outTs: e.outTs, productId: productFor(e, settings).id, tag: e.tag || null, est: !!e.est, confirmDelete: false });
   },
   saveEdit() {
     const o = overlay, e = findEntry(o.ref), p = settings.products.find(x => x.id === o.productId);
@@ -1207,6 +1245,8 @@ const actions = {
     if (Number(o.inTs) > Date.now() || (o.outTs && o.outTs > Date.now())) { showError('times must be in the past'); return; }
     if (o.outTs === null && entries.some(x => x.outTs === null && x !== e)) { showError('another pouch is already in'); return; }
     const snap = snapshot();
+    // Times you have corrected are yours, not an estimate.
+    if (Number(o.inTs) !== e.inTs || (o.outTs ? Number(o.outTs) : null) !== e.outTs) delete e.est;
     e.inTs = uniqueIn(Number(o.inTs), e);
     e.outTs = o.outTs ? Number(o.outTs) : null;
     if (p) { e.productId = p.id; e.mg = p.mg; }
@@ -1265,6 +1305,7 @@ const actions = {
     if (isNaN(ts) || ts < a.inTs || ts > Date.now()) { showError('pick a time between ' + fmtTime(a.inTs) + ' and now'); return; }
     const snap = snapshot();
     a.outTs = ts;
+    if (t.dataset.ts) a.est = true; // "I took it out at" your usual time: not measured.
     if (persist()) toast('Out at ' + fmtTime(ts), snap);
     close();
   },
