@@ -4,7 +4,7 @@
 //   new release shows straight away; the stored copy is used offline.
 // - Scripts, styles, icons, font: stored copy first. Their file names carry a
 //   version (ui.js?v=8), so a release that changes a file must bump its ?v=.
-const CACHE = 'pouch-tracker-v1';
+const CACHE = 'pouch-tracker-v2';
 const PAGE = './';
 const SHELL = [
   PAGE,
@@ -13,12 +13,14 @@ const SHELL = [
   'model.js?v=8',
   'learn.js?v=2',
   'ui.js?v=16',
-  'manifest.webmanifest?v=2',
-  'icons/logo.svg?v=2',
-  'icons/favicon-32.png?v=2',
-  'icons/apple-touch-icon-v2.png',
-  'icons/icon-192.png?v=2',
-  'icons/icon-512.png?v=2'
+  'manifest.webmanifest?v=3',
+  'icons/logo.svg?v=3',
+  'icons/trail-favicon-32.png',
+  'icons/trail-apple-touch-180.png',
+  'icons/trail-192.png',
+  'icons/trail-512.png',
+  'icons/trail-maskable-512.png',
+  'icons/trail-monochrome-512.png'
 ];
 // The font is the only file from another site. It is stored too, so the app
 // looks the same offline.

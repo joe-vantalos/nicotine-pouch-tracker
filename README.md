@@ -124,7 +124,7 @@ When a release changes `styles.css` or a `.js` file, bump its `?v=` number in bo
 
 ## Logo and icons
 
-The source logo is `icons/logo.svg`. It is used as the browser tab icon and in the page header.
-The PNG files in `icons/` are rendered from it for the iPhone home screen (`apple-touch-icon-v2.png`; rename it again when it changes, as iOS caches it by file name),
-Android home screen (`icon-192.png`, `icon-512.png`, listed in `manifest.webmanifest`) and older
-browsers (`favicon-32.png`). If the SVG changes, re-render the PNGs.
+The source logo is `icons/logo.svg`. It is used as the browser tab icon.
+The PNG files in `icons/` are rendered from it for the iPhone home screen (`trail-apple-touch-180.png`),
+Android home screen (`trail-192.png`, `trail-512.png`, `trail-maskable-512.png`, and `trail-monochrome-512.png`, listed in `manifest.webmanifest`) and older
+browsers (`trail-favicon-32.png`). Phones cache icons by file name, so if the SVG changes, re-render the PNGs under new names and update `index.html`, `manifest.webmanifest` and `sw.js`.
