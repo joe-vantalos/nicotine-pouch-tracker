@@ -67,7 +67,7 @@ function mgColor(mg) { return mg > 6 ? 'var(--text)' : 'var(--soft)'; }
 // Rises in white, falls in mint: each pouch is the white stem, and the level leaving you the green.
 function trendPaths(pts, path, attrs) {
   let out = '', run = [pts[0]], rising = null;
-  const flush = () => { if (run.length > 1) out += '<path d="' + path(run) + '" fill="none" stroke="' + (rising ? '#F4F5F6' : '#5EE0B0') + '" ' + attrs + '/>'; };
+  const flush = () => { if (run.length > 1) out += '<path d="' + path(run) + '" fill="none" stroke="' + (rising ? '#F4F5F6' : '#7DF7C8') + '" ' + attrs + '/>'; };
   for (let i = 1; i < pts.length; i++) {
     const up = pts[i][1] > pts[i - 1][1] + 0.01;
     if (rising === null) rising = up;
@@ -214,7 +214,7 @@ function tailDial(c, opt) {
     line = '<path class="dial-rim" d="' + tailArc(rim, from, to) + '"/>' + '<path class="dial-rim on" style="stroke:' + opt.rim.colour + '" d="' + tailArc(rim, from, Math.max(from + 0.01, opt.rim.past ? at : Math.min(at, to))) + '"/>';
   }
   const hand = !showTail || c.active ? '' : '<path class="dial-now" d="M' + tailPoint(inner - 5, tailAngle(c.now)) + 'L' + tailPoint(inner + maxW + 1, tailAngle(c.now)) + '"/>';
-  return '<div class="dial">' + glow + '<svg class="dial-face' + (animate ? ' draw' : '') + '" viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="' + esc(opt.label || 'The nicotine in you, leaving') + '">' + ticks + line + tail + hand + '</svg>' +
+  return '<div class="dial' + (opt.compact ? ' compact' : '') + '">' + glow + '<svg class="dial-face' + (animate ? ' draw' : '') + '" viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="' + esc(opt.label || 'The nicotine in you, leaving') + '">' + ticks + line + tail + hand + '</svg>' +
     '<div class="dial-center">' + opt.center + '</div>' + (opt.corners && showTail ? tailCorners(d) : '') + '</div>';
 }
 
@@ -433,8 +433,8 @@ function chartTop(v) { return [20, 30, 40, 60, 80, 100, 150].find(t => t >= v * 
 function readingHtml(ts) {
   const i = clamp(Math.round((ts - chart.from) / (STEP_MIN * MIN)), 0, chart.mid.length - 1);
   const t = chart.mid[i][0], v = chart.mid[i][1], isNow = Math.abs(t - chart.now) < STEP_MIN * MIN;
-  // At now, rising means a pouch is in; elsewhere, read it from the curve.
-  const rising = isNow ? chart.pouchIn : i > 0 && v > chart.mid[i - 1][1] + 0.01;
+  // Read it from the curve: at now, from where it goes next; elsewhere, from where it came.
+  const rising = isNow ? !!chart.mid[i + 1] && chart.mid[i + 1][1] > v + 0.01 : i > 0 && v > chart.mid[i - 1][1] + 0.01;
   const when = isNow ? 'Now' : t > chart.now ? fmtTime(t) + ', if you take no more' : fmtTime(t);
   return '<div class="label">' + esc(when) + '</div>' +
     '<div class="num" style="margin-top:4px">About ' + fmtNg(v) + ' <span class="small" style="font-size:14px">ng/mL</span></div>' +
@@ -484,7 +484,7 @@ function levelChart(c) {
   let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">';
   ticks.forEach(v => { s += '<line x1="0" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke"/>'; });
   if (chart.usual) s += '<line x1="0" x2="' + W + '" y1="' + y(chart.usual) + '" y2="' + y(chart.usual) + '" stroke="var(--muted)" stroke-dasharray="2 4" vector-effect="non-scaling-stroke"/>';
-  s += '<path d="' + path(hi) + ' ' + path([...lo].reverse()).replace('M', 'L') + ' Z" fill="rgba(94,224,176,0.07)"/>';
+  s += '<path d="' + path(hi) + ' ' + path([...lo].reverse()).replace('M', 'L') + ' Z" fill="rgba(125,247,200,0.16)"/>';
   if (past.length > 1) s += trendPaths(past, path, 'stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"');
   if (future.length > 1) s += trendPaths(future, path, 'stroke-width="2" stroke-dasharray="4 4" opacity="0.6" vector-effect="non-scaling-stroke"');
   s += '<line x1="' + x(c.now) + '" x2="' + x(c.now) + '" y1="0" y2="' + H + '" stroke="#F4F5F6" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
@@ -506,7 +506,7 @@ function levelChart(c) {
   return '<div class="segment" style="grid-template-columns:repeat(3,1fr);margin-bottom:12px">' + zooms + '</div>' +
     '<div class="lvl-plot"><div class="lvl-y">' + yLabels + '</div><div class="lvl-area">' + s + '<div class="lvl-mark" id="lvlMark"></div></div></div>' +
     '<div class="lvl-under"><div style="position:relative;height:8px;margin-top:6px">' + marks + '</div><div style="position:relative;height:4px;margin-top:3px">' + windows + '</div>' +
-    timeAxis(from, to, c.now) +
+    timeAxis(from, to, c.now) + '<div id="lvlRead" class="lvl-read">' + readingHtml(ui.readTs !== null && ui.readTs >= from && ui.readTs <= to ? ui.readTs : c.now) + '</div>' +
     '<div class="small" style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px">' +
     (chart.usual ? key('width:14px;border-top:2px dashed var(--muted)', 'Your usual') : '') +
     key('width:12px;height:8px;border-radius:2px;background:var(--text)', 'Pouch') +
@@ -576,6 +576,19 @@ function bodySystems(c, cur, base) {
   ];
 }
 
+// The same tail as Now, led by the level itself, then when half of it will have gone.
+function bodyDial(c) {
+  const d = tailData(c), clear = d.cur < 0.5 && !c.active;
+  const center = '<div class="label dial-state">' + (clear ? 'In your blood' : d.rising ? 'Rising' : 'Falling') + '</div><div class="hero-num">' + (clear ? '0' : fmtNg(d.cur)) + '</div><div class="small">ng/mL, estimate</div>' +
+    (clear ? '' : '<div class="dial-level">' + Math.round(receptorShare(d.cur) * 100) + '% receptors filled</div>');
+  const half = d.series.slice(d.peak).find(p => p[0] > c.now && p[1] <= d.cur / 2);
+  const title = clear ? 'Close to none in your blood.' : half ? 'Half of this gone by about ' + fmtTime(half[0]) + '.' : 'It halves about every 2 hours.';
+  const note = clear ? (entries.length ? 'A pouch now would start it again.' : 'Nothing logged yet.') : c.active ? 'After this pouch, if you take no more.' : 'If you take no more. It halves about every 2 hours.';
+  return tailDial(c, { center, corners: true, compact: true, label: 'The nicotine in you, leaving' }) +
+    '<div class="dial-words"><span>' + esc(tailWords(c)) + '</span></div>' +
+    '<div class="coach-tile"><a class="coach-main" href="#whatif"><span class="coach-title">' + esc(title) + '</span><span class="coach-benefit">' + esc(note) + '</span><span class="coach-why">What if' + chevron(false) + '</span></a></div>';
+}
+
 function viewNicotine(c) {
   const half = ui.zoom * 30 * MIN, from = c.now - half, to = c.now + half;
   const base = projected(c), last = entries.at(-1);
@@ -586,7 +599,6 @@ function viewNicotine(c) {
     hi: levelSeries(base, from, to, c.now, settings, 'high') };
   chart.to = chart.mid.at(-1)[0];
   const cur = levelNow(base, c.now, 'mid');
-  const ts = ui.readTs !== null && ui.readTs >= chart.from && ui.readTs <= chart.to ? ui.readTs : c.now;
   const systems = bodySystems(c, cur, base).map(s => {
     const open = ui.bodyOpen === s.id;
     return '<div class="card" style="padding:0"><button class="list-row" style="border:0;width:100%;display:flex;gap:12px;align-items:flex-start;text-align:left;padding:12px 14px" data-act="bodySys" data-id="' + s.id + '" aria-expanded="' + open + '">' +
@@ -602,9 +614,9 @@ function viewNicotine(c) {
   }).join('');
   const weightLine = settings.weightKg ? 'It uses your weight, ' + settings.weightKg + ' kg. ' : 'It uses ' + DEFAULT_WEIGHT_KG + ' kg until you set your weight in Profile. ';
   return header('Your body, now and next', fmtDay(c.now) + ' · estimate', 'now') +
-    '<div class="card"><div id="lvlRead">' + readingHtml(ts) + '</div><div style="margin-top:14px">' + levelChart(c) + '</div></div>' +
+    bodyDial(c) +
+    '<div class="card">' + levelChart(c) + '</div>' +
     '<div class="label section" role="heading" aria-level="2">Your body</div>' + systems +
-    '<a class="card" href="#whatif"><div class="row"><div><div class="strong">Thinking about another?</div><div class="small" style="margin-top:2px">See what one now, waiting or none would change</div></div>' + ICON_NEXT + '</div></a>' +
     '<div class="card dashed"><div class="strong" style="font-size:14px">How this is worked out</div><div class="small" style="margin-top:6px">' +
     'Each pouch releases nicotine at the rate measured in studies of similar pouches: ZYN 6 mg (Lunell 2020) and Velo 11 mg (Azzopardi 2026). Pouches of 10 mg and over use the 11 mg rate. ' +
     'Nearly all released nicotine enters the blood through the mouth. It spreads through about 2.6 litres for each kg of body weight and halves about every 2 hours (Benowitz, Hukkanen and Jacob 2009). ' + weightLine +
@@ -1467,7 +1479,7 @@ function route() { const r = location.hash.slice(1); return VIEWS[r] ? r : 'now'
 function render() {
   const r = route(), c = context();
   $view.innerHTML = VIEWS[r](c);
-  document.body.dataset.mood = r === 'plan' ? 'away' : r !== 'now' ? 'calm' : c.active ? 'in' : c.after ? 'free' : c.plan && (c.plan.mode === 'count' ? c.todayStats.count > c.plan.targets.count : c.todayStats.mg > c.plan.targets.mg) ? 'over' : 'away';
+  document.body.dataset.mood = r === 'plan' ? 'away' : r === 'nicotine' ? (c.active ? 'in' : c.after ? 'free' : 'away') : r !== 'now' ? 'calm' : c.active ? 'in' : c.after ? 'free' : c.plan && (c.plan.mode === 'count' ? c.todayStats.count > c.plan.targets.count : c.todayStats.mg > c.plan.targets.mg) ? 'over' : 'away';
   if (r === 'nicotine') showReading();
   $tabs.querySelectorAll('[data-tab]').forEach(a => {
     a.classList.toggle('on', a.dataset.tab === r);

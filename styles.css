@@ -127,6 +127,13 @@ a { color: inherit; text-decoration: none; }
 .dial-mark b { font-size: 16px; font-weight: 700; color: var(--text); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
 .dial-mark.l { left: -6px; text-align: left; }
 .dial-mark.r { right: -6px; text-align: right; }
+/* A smaller dial where it leads into a chart, so the chart starts on the first screen. */
+.dial.compact { width: min(74%, 256px); }
+.dial.compact .hero-num { font-size: min(44px, 11vw); margin: 2px 0 3px; }
+.dial.compact .dial-level { margin-top: 4px; font-size: 12px; }
+.dial.compact .dial-center { padding: 0 18%; }
+.dial.compact .dial-mark.l { left: -44px; }
+.dial.compact .dial-mark.r { right: -44px; }
 .dial-first { font-size: 20px; line-height: 1.25; margin-bottom: 4px; }
 .dial-words { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--soft); }
 .dial-words svg { flex: none; }
@@ -255,6 +262,7 @@ body.locked #toast { bottom: auto; top: max(12px, env(safe-area-inset-top)); }
 .lvl-area svg { display: block; width: 100%; height: 100%; }
 .lvl-mark { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed var(--warn); pointer-events: none; }
 .lvl-under { margin-left: 30px; }
+.lvl-read { margin: 12px 0 0 -30px; padding-top: 12px; border-top: 1px solid var(--divider); }
 
 /* Learn screen */
 .learn-points { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: 14px; line-height: 1.5; color: var(--soft); }
