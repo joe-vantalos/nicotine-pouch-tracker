@@ -9,6 +9,7 @@ let dataLoaded = false;
 let overlay = null;    // the open sheet or panel, with its form state
 let ui = { range: 'week', scoreOpen: 0, phaseOpen: null, readTs: null, learnOpen: 'level', zoom: 24, bodyOpen: 'brain', pick: 'none' };
 let toastTimer = null, cravingTimer = null;
+let lastFlip = 0;      // when a pouch last went in or out, to ignore a double tap
 let statusText = { text: 'loading...', error: false };
 
 const $view = document.getElementById('view');
@@ -58,7 +59,22 @@ function ring(frac, color, size, stroke) {
     (f > 0 ? '<circle cx="18" cy="18" r="15" fill="none" stroke="' + color + '" stroke-width="' + stroke + '" stroke-linecap="round" stroke-dasharray="' + (f * C).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 18 18)"/>' : '') +
     '</svg>';
 }
-function mgColor(mg) { return mg > 6 ? 'var(--warn)' : 'var(--accent)'; }
+// Strength is plain: colour is kept for moving away from nicotine (mint) and for over (amber).
+function mgColor(mg) { return mg > 6 ? 'var(--text)' : 'var(--soft)'; }
+
+// Rises in white, falls in mint: each pouch is the white stem, and the level leaving you the green.
+function trendPaths(pts, path, attrs) {
+  let out = '', run = [pts[0]], rising = null;
+  const flush = () => { if (run.length > 1) out += '<path d="' + path(run) + '" fill="none" stroke="' + (rising ? '#F4F5F6' : '#5EE0B0') + '" ' + attrs + '/>'; };
+  for (let i = 1; i < pts.length; i++) {
+    const up = pts[i][1] > pts[i - 1][1] + 0.01;
+    if (rising === null) rising = up;
+    if (up !== rising) { flush(); run = [pts[i - 1]]; rising = up; }
+    run.push(pts[i]);
+  }
+  flush();
+  return out;
+}
 function header(title, sub, back) {
   return '<div class="row"><div class="row" style="justify-content:flex-start">' +
     (back ? '<a class="icon-btn" href="#' + back + '" aria-label="Back">' + ICON_BACK + '</a>' : '') +
@@ -79,10 +95,11 @@ function curveSvg(series, nowTs, opt) {
   let s = '<svg width="100%" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" style="display:block;height:' + H + 'px" aria-hidden="true">';
   if (opt.low) s += '<line x1="0" x2="' + W + '" y1="' + y(opt.low) + '" y2="' + y(opt.low) + '" stroke="#4A4F56" stroke-dasharray="3 5"/>';
   if (past.length > 1) {
-    s += '<path d="' + path(past) + ' L' + nx + ' ' + H + ' L0 ' + H + ' Z" fill="rgba(94,224,176,0.14)"/>';
-    s += '<path d="' + path(past) + '" fill="none" stroke="#5EE0B0" stroke-width="2.5" stroke-linejoin="round"/>';
+    s += '<defs><linearGradient id="lvlFade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5EE0B0" stop-opacity="0.3"/><stop offset="1" stop-color="#5EE0B0" stop-opacity="0"/></linearGradient></defs>';
+    s += '<path d="' + path(past) + ' L' + nx + ' ' + H + ' L0 ' + H + ' Z" fill="url(#lvlFade)"/>';
+    s += trendPaths(past, path, 'stroke-width="2.5" stroke-linejoin="round"');
   }
-  if (future.length > 1) s += '<path d="' + path(future) + '" fill="none" stroke="#5EE0B0" stroke-width="2" stroke-dasharray="4 4" opacity="0.55"/>';
+  if (future.length > 1) s += trendPaths(future, path, 'stroke-width="2" stroke-dasharray="4 4" opacity="0.55"');
   if (opt.extra && opt.extra.length > 1) s += '<path d="' + path(opt.extra) + '" fill="none" stroke="#F5A04A" stroke-width="2" stroke-dasharray="4 4"/>';
   if (nowTs >= from && nowTs <= to) s += '<line x1="' + nx + '" x2="' + nx + '" y1="0" y2="' + H + '" stroke="#F4F5F6" stroke-width="1.5"/>';
   return s + '</svg>';
@@ -118,8 +135,8 @@ function viewNow(c) {
   if (c.after) return viewAftercare(c);
   const sub = fmtDay(c.now) + ' · ' + fmtTime(c.now) + ' · ' +
     (c.plan ? 'Plan week ' + c.plan.week : c.base.complete ? 'Baseline ready' : 'Baseline day ' + c.base.day + ' of 7');
-  return header('Today', sub) + backupCard(c) + weekStrip(c) + pouchCard(c) + doseNote(c) + (c.plan ? '' : baselineCard(c)) + nicotineCard(c) +
-    (c.plan ? scoreAndPlanCards(c) + coachCard(c) : '') +
+  return header('Today', sub) + pouchCard(c) + doseNote(c) + backupCard(c) + (c.plan ? '' : baselineCard(c)) + weekStrip(c) + nicotineCard(c) +
+    (c.plan ? planCard(c) : '') +
     '<div class="row" style="margin-top:4px"><div class="label">Today\'s log</div><div class="small">' +
     (c.todayStats.gaps.length ? 'Longest gap ' + fmtMin(Math.max(...c.todayStats.gaps)) : '') +
     (pricesKnown(settings) ? ' · ' + fmtMoney(c.todayStats.spend) : '') + '</div></div>' +
@@ -132,7 +149,10 @@ function doseNote(c) {
     '<div class="small" style="margin-top:4px">This pouch went in within an hour of the last one. Most of the last one is still in your blood, because it halves only about every 2 hours.</div></div>';
 }
 
+// Each ring is time spent below the low level that day, so a pouch-free day is the fullest.
+// The number is the day's pouches, amber when over target. Days before logging began are blank.
 function weekStrip(c) {
+  const first = entries.length ? dayStart(entries[0].inTs) : null;
   let s = '<div class="week">';
   for (let i = 6; i >= 0; i--) {
     const d = addDays(c.today, -i), st = dayStats(entries, settings, d, c.now);
@@ -140,32 +160,40 @@ function weekStrip(c) {
     const ref = t ? (c.plan.mode === 'count' ? t.count : t.mg) : null;
     const val = c.plan && c.plan.mode === 'strength' ? st.mg : st.count;
     const over = ref !== null && val > ref;
-    const frac = ref ? val / ref : (val ? 1 : 0);
+    const tracked = first !== null && d >= first;
+    const hours = tracked ? hoursBelow(levelSeries(entries, d, Math.min(addDays(d, 1), c.now), c.now, settings), LOW_NGML) : 0;
     const label = new Date(d).toLocaleDateString('en-GB', { weekday: 'short' })[0];
-    s += '<button data-act="openDay" data-day="' + d + '" class="' + (i === 0 ? 'today' : '') + '" aria-label="' + esc(fmtDay(d)) + ', ' + st.count + ' pouches">' +
-      ring(ref === 0 && val === 0 ? 1 : frac, over ? '#F5A04A' : '#5EE0B0', 30, 4) + label + '</button>';
+    s += '<button data-act="openDay" data-day="' + d + '" class="' + (i === 0 ? 'today' : '') + '" aria-label="' + esc(fmtDay(d)) + ', ' + st.count + ' pouches' + (over ? ', over target' : '') + (tracked ? ', ' + fmtMin(hours * 60) + ' below ' + LOW_NGML + ' ng/mL' : '') + '">' +
+      '<span class="dayring">' + ring(hours / 24, '#5EE0B0', 36, 2.4) + (tracked ? '<span class="daynum"' + (over ? ' style="color:var(--warn)"' : '') + '>' + st.count + '</span>' : '') + '</span>' + label + '</button>';
   }
-  return s + '</div>';
+  return s + '</div>' + (first === null ? '' : '<div class="small" style="text-align:center;margin-top:-6px">Ring: hours below ' + LOW_NGML + ' ng/mL. Number: pouches.</div>');
 }
 
 function pouchCard(c) {
   if (c.active) {
     const p = productFor(c.active, settings), el = (c.now - c.active.inTs) / MIN;
-    return '<div class="card"><div class="row"><div class="row" style="gap:8px"><span style="width:8px;height:8px;border-radius:4px;background:var(--accent)"></span><span class="label accent">Pouch in</span></div>' +
+    return '<div class="card"><div class="row"><div class="row" style="gap:8px"><span style="width:8px;height:8px;border-radius:4px;background:var(--text)"></span><span class="label" style="color:var(--text)">Pouch in</span></div>' +
       '<div class="small">' + esc(p.name) + ' · ' + fmtTime(c.active.inTs) + '</div></div>' +
       '<div class="row" style="justify-content:flex-start;align-items:baseline;margin-top:8px"><div class="big">' + fmtMin(el) + '</div><div class="body">of your usual ' + c.usualMin + 'm</div></div>' +
-      '<div class="track" style="margin-top:12px"><div style="width:' + Math.min(100, el / c.usualMin * 100) + '%;background:' + (el > c.usualMin * 2 ? 'var(--warn)' : 'var(--accent)') + '"></div></div>' +
+      '<div class="track" style="margin-top:12px"><div style="width:' + Math.min(100, el / c.usualMin * 100) + '%;background:' + (el > c.usualMin * 2 ? 'var(--warn)' : 'var(--text)') + '"></div></div>' +
+      coachLine(c) +
       '<div class="row" style="margin-top:14px"><button class="btn primary flex" data-act="takeOut"' + (dataLoaded ? '' : ' disabled') + '>Take out</button>' +
-      '<button class="btn outline" data-act="openEdit" data-in="' + c.active.inTs + '">Edit</button></div></div>';
+      '<button class="btn outline" data-act="openEdit" data-in="' + c.active.inTs + '">Edit</button></div>' + longestLine(c) + '</div>';
   }
   const last = [...entries].reverse().find(e => e.outTs);
   const since = last ? fmtMin((c.now - last.outTs) / MIN) : '–';
-  const next = c.plan && last ? last.outTs + c.plan.targets.gap * MIN : null;
+  // Fills while you wait, so the thing that grows here is time away from nicotine.
+  let gapRing = '';
+  if (c.plan && last) {
+    const gap = c.plan.targets.gap * MIN, left = last.outTs + gap - c.now;
+    gapRing = '<div style="position:relative;width:60px;height:60px;flex:none" role="img" aria-label="' + (left > 0 ? esc(fmtMin(left / MIN)) + ' of this week\'s gap to go' : 'This week\'s gap has passed') + '">' + ring((c.now - last.outTs) / gap, '#5EE0B0', 60, 2.4) +
+      (left > 0 ? '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums">' + fmtMin(left / MIN) + '</div>' : '') + '</div>';
+  }
   return '<div class="card"><div class="label">No pouch in</div>' +
-    '<div class="row" style="justify-content:flex-start;align-items:baseline;margin-top:8px"><div class="big">' + since + '</div><div class="body">since the last one</div></div>' +
-    (next && next > c.now ? '<div class="body" style="margin-top:8px">Plan says: next not before ' + fmtTime(next) + '</div>' : '') +
-    '<div class="row" style="margin-top:14px"><button class="btn quiet flex" data-act="putIn"' + (dataLoaded ? '' : ' disabled') + '>Put in ' + esc(c.usual.name) + '</button>' +
-    '<button class="btn outline accent-line" data-act="openCraving">I\'m craving</button></div></div>';
+    '<div class="row" style="margin-top:8px"><div class="row" style="justify-content:flex-start;align-items:baseline"><div class="big">' + since + '</div><div class="body">since the last one</div></div>' + gapRing + '</div>' +
+    coachLine(c) +
+    '<div class="stack" style="margin-top:14px"><button class="btn quiet full" data-act="putIn"' + (dataLoaded ? '' : ' disabled') + '>Put in ' + esc(c.usual.name) + '</button>' +
+    '<button class="btn outline accent-line full" data-act="openCraving">I\'m craving</button></div>' + longestLine(c) + '</div>';
 }
 
 function baselineCard(c) {
@@ -224,23 +252,35 @@ function nicotineCard(c) {
     '<div style="margin-top:10px">' + curveSvg(series, c.now, { w: 310, h: 56, low: LOW_NGML }) + '</div></a>';
 }
 
-function scoreAndPlanCards(c) {
-  const sc = scoreAt(entries, settings, c.now, c.plan), t = c.plan.targets;
-  const bar = (label, val, max, color) => '<div><div class="row" style="font-size:12px;font-weight:700"><span>' + label + '</span><span>' + val + ' / ' + max + '</span></div>' +
-    '<div class="track" style="margin-top:4px"><div style="width:' + (max ? Math.min(100, val / max * 100) : (val ? 100 : 0)) + '%;background:' + (val > max ? 'var(--warn)' : color) + '"></div></div></div>';
-  return '<div class="grid2"><a class="card" href="#score"><div class="label">Capacity</div><div class="row" style="justify-content:flex-start;margin-top:10px">' +
-    ring(sc ? sc.value / 100 : 0, '#5EE0B0', 54, 4) + '<div><div class="num">' + (sc ? sc.value : '–') + '</div><div style="font-size:12px;font-weight:800;color:var(--accent)">' + (sc ? sc.band : '') + '</div></div></div></a>' +
-    '<a class="card" href="#plan"><div class="label">Today vs plan</div><div class="stack" style="margin-top:10px;gap:8px">' +
-    bar('Pouches', c.todayStats.count, t.count, 'var(--text)') + bar('Nicotine', c.todayStats.mg, t.mg, 'var(--accent)') + '</div></a></div>';
+// Pouches as one tick each: white up to the target, amber past it. Mg as a plain bar.
+function planCard(c) {
+  const t = c.plan.targets, n = c.todayStats.count, mg = c.todayStats.mg;
+  let ticks = '';
+  for (let i = 0; i < Math.max(n, t.count); i++) {
+    ticks += '<span style="flex:1;height:8px;border-radius:2px;background:' + (i >= t.count ? 'var(--warn)' : i < n ? 'var(--text)' : '#24282D') + '"></span>';
+  }
+  const line = (label, val, max, unit) => '<div class="row" style="font-size:12px;font-weight:700"><span>' + label + '</span><span' + (val > max ? ' style="color:var(--warn)"' : '') + '>' + val + ' / ' + max + unit + '</span></div>';
+  return '<a class="card" href="#plan"><div class="label">Today vs plan</div><div class="stack" style="margin-top:10px;gap:10px">' +
+    '<div>' + line('Pouches', n, t.count, '') + (ticks ? '<div style="display:flex;gap:3px;margin-top:6px">' + ticks + '</div>' : '') + '</div>' +
+    '<div>' + line('Nicotine', mg, t.mg, ' mg') + '<div class="track" style="margin-top:6px"><div style="width:' + (t.mg ? Math.min(100, mg / t.mg * 100) : (mg ? 100 : 0)) + '%;background:' + (mg > t.mg ? 'var(--warn)' : 'var(--text)') + '"></div></div></div>' +
+    '</div></a>';
 }
 
-function coachCard(c) {
+// The coach's sentence, part of the status block so it is seen on opening. The reason is one tap away.
+function coachLine(c) {
   if (!c.tip) return '';
-  return '<div class="card coach"><div class="label accent">Coach</div>' +
-    '<div class="strong" style="font-size:18px;margin-top:6px;line-height:1.3">' + esc(c.tip.title) + '</div>' +
-    '<div class="body" style="margin-top:8px">Why: ' + esc(c.tip.why) + '</div>' +
-    '<div class="body" style="margin-top:6px;color:var(--soft)">What you get: ' + esc(c.tip.benefit) + '</div>' +
-    '<div class="row" style="justify-content:flex-start;margin-top:12px"><a class="btn outline" href="#plan">See plan</a></div></div>';
+  return '<div style="margin-top:14px"><div class="strong" style="font-size:18px;line-height:1.3">' + esc(c.tip.title) + '</div>' +
+    '<div class="body" style="margin-top:4px;color:var(--soft)">' + esc(c.tip.benefit) + '</div>' +
+    (ui.coachOpen ? '<div class="body" style="margin-top:8px">' + esc(c.tip.why) + '</div>' : '') +
+    '<div class="row" style="justify-content:flex-start;gap:16px"><button class="linkish" data-act="coachWhy" aria-expanded="' + !!ui.coachOpen + '">' + (ui.coachOpen ? 'Less' : 'Why') + '</button><a class="linkish" href="#whatif">What if</a><a class="linkish" href="#plan">See plan</a></div></div>';
+}
+
+// A fact that outlasts a slip: shown once a stretch of a day or more exists.
+function longestLine(c) {
+  const g = longestGap(entries);
+  if (g < DAY) return '';
+  const d = Math.floor(g / DAY);
+  return '<div class="small" style="margin-top:10px">Longest without a pouch: ' + d + ' day' + (d === 1 ? '' : 's') + '.</div>';
 }
 
 function logList(list, c) {
@@ -253,7 +293,7 @@ function logList(list, c) {
     s += '<button class="list-row" data-act="openEdit" data-in="' + e.inTs + '"><div class="row" style="justify-content:flex-start;gap:12px">' +
       '<span class="mg-pill" style="background:' + mgColor(e.mg) + '">' + e.mg + '</span><div><div style="font-size:14px;font-weight:700">' +
       fmtTime(e.inTs) + ' – ' + (e.outTs ? fmtTime(e.outTs) : 'now') + '</div><div class="small">' + esc(p.name) + ' · ' + gap + (e.tag ? ' · ' + esc(e.tag) : '') + '</div></div></div>' +
-      '<div style="font-size:13px;font-weight:700;color:' + (e.outTs ? 'var(--soft)' : 'var(--accent)') + '">' + (e.outTs ? fmtMin((e.outTs - e.inTs) / MIN) : 'In') + '</div></button>';
+      '<div style="font-size:13px;font-weight:700;color:' + (e.outTs ? 'var(--soft)' : 'var(--text)') + '">' + (e.outTs ? fmtMin((e.outTs - e.inTs) / MIN) : 'In') + '</div></button>';
   });
   return s + '</div>';
 }
@@ -279,8 +319,11 @@ function viewAftercare(c) {
   }
   const maxC = Math.max(1, ...bars);
   const stat = (l, v, s) => '<div class="card" style="padding:12px 14px"><div class="label">' + l + '</div><div class="num" style="margin-top:4px">' + v + '</div><div class="small">' + s + '</div></div>';
+  const marker = settings.confirmations.find(x => x.fromTs === a.lastOut && !x.approx);
   return '<div class="row"><div><div class="label accent">Nicotine-free</div><div class="big" style="font-size:56px;margin-top:6px">Day ' + a.day + '</div>' +
-    '<div class="sub" style="margin-top:6px">Last pouch ' + fmtDay(a.lastOut) + ', ' + fmtTime(a.lastOut) + '</div></div><a class="avatar" href="#profile" aria-label="Profile">J</a></div>' +
+    '<div class="sub" style="margin-top:6px">Last pouch ' + fmtDay(a.lastOut) + ', ' + fmtTime(a.lastOut) + '</div>' +
+    (marker ? '<div class="sub">You confirmed it on ' + fmtDay(marker.at) + '.</div>' : '') + '</div><a class="avatar" href="#profile" aria-label="Profile">J</a></div>' +
+    '<button class="btn accent full" data-act="openCraving">I\'m craving</button>' +
     '<div class="grid2">' +
     stat('Not spent', pricesKnown(settings) ? fmtMoney(a.notSpent) : '–', pricesKnown(settings) ? 'At your previous rate' : 'Add tin prices in Profile') +
     stat('Not used', String(a.notUsed), 'Pouches, about ' + a.notUsedMg + ' mg') +
@@ -292,7 +335,6 @@ function viewAftercare(c) {
     bars.map(v => '<div class="bar" style="height:' + Math.round(v / maxC * 64) + 'px;background:#3A6F5E"></div>').join('') +
     '</div><div class="axis"><span>' + (days === 14 ? '14 days ago' : 'Day 1') + '</span><span>Today</span></div>' +
     '<div class="body" style="color:var(--soft);margin-top:8px">' + cravings.filter(x => x.ts > a.lastOut).length + ' since your last pouch.</div></div>' +
-    '<button class="btn outline accent-line full" data-act="openCraving">I\'m craving</button>' +
     '<div id="status" class="status">' + esc(statusText.text) + '</div>';
 }
 
@@ -348,8 +390,8 @@ function levelChart(c) {
   ticks.forEach(v => { s += '<line x1="0" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#2A2E33" stroke-width="1" vector-effect="non-scaling-stroke"/>'; });
   if (chart.usual) s += '<line x1="0" x2="' + W + '" y1="' + y(chart.usual) + '" y2="' + y(chart.usual) + '" stroke="#8B9099" stroke-dasharray="2 4" vector-effect="non-scaling-stroke"/>';
   s += '<path d="' + path(hi) + ' ' + path([...lo].reverse()).replace('M', 'L') + ' Z" fill="rgba(94,224,176,0.07)"/>';
-  if (past.length > 1) s += '<path d="' + path(past) + '" fill="none" stroke="#5EE0B0" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>';
-  if (future.length > 1) s += '<path d="' + path(future) + '" fill="none" stroke="#5EE0B0" stroke-width="2" stroke-dasharray="4 4" opacity="0.6" vector-effect="non-scaling-stroke"/>';
+  if (past.length > 1) s += trendPaths(past, path, 'stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"');
+  if (future.length > 1) s += trendPaths(future, path, 'stroke-width="2" stroke-dasharray="4 4" opacity="0.6" vector-effect="non-scaling-stroke"');
   s += '<line x1="' + x(c.now) + '" x2="' + x(c.now) + '" y1="0" y2="' + H + '" stroke="#F4F5F6" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
   const pct = v => (100 - Math.min(v, top) / top * 100) + '%';
   const yLabels = ticks.map(v => '<span style="top:' + pct(v) + '">' + v + '</span>').join('');
@@ -668,7 +710,7 @@ function reviewCard(c) {
   const item = (col, t) => '<div class="row" style="justify-content:flex-start;align-items:flex-start;gap:10px"><span style="width:6px;height:6px;border-radius:3px;background:' + col + ';margin-top:7px;flex:none"></span><div class="body" style="color:var(--soft)">' + t + '</div></div>';
   return '<div class="label" style="margin-top:4px">Last week\'s review</div><div class="card stack">' +
     item(pct >= 0 ? 'var(--accent)' : 'var(--warn)', 'Daily nicotine ' + (pct >= 0 ? 'down ' : 'up ') + Math.abs(pct) + '% on the week before: ' + Math.round(s.avgMg) + ' mg a day.') +
-    (s.avgFirst !== null && prev.avgFirst !== null ? item('var(--accent)', 'First pouch after waking: ' + fmtMin(prev.avgFirst) + ' → ' + fmtMin(s.avgFirst) + '.') : '') +
+    (s.avgFirst !== null && prev.avgFirst !== null ? item(s.avgFirst >= prev.avgFirst ? 'var(--accent)' : 'var(--warn)', 'First pouch after waking: ' + fmtMin(prev.avgFirst) + ' → ' + fmtMin(s.avgFirst) + '.') : '') +
     item(over.length ? 'var(--warn)' : 'var(--accent)', over.length ? over.length + ' day' + (over.length > 1 ? 's' : '') + ' over target (' + over.map(d => new Date(d.day).toLocaleDateString('en-GB', { weekday: 'short' })).join(', ') + ')' + (topTag ? ', mostly tagged "' + esc(topTag) + '"' : '') + '.' : 'Every day on target.') +
     (pricesKnown(settings) ? item('var(--muted)', fmtMoney(s.avgSpend * 7) + ' spent.') : '') + '</div>';
 }
@@ -700,10 +742,10 @@ function viewHistory(c) {
     '<div class="card"><div class="row" style="align-items:flex-start"><div><div class="label">Average a day</div><div class="row" style="justify-content:flex-start;align-items:baseline;gap:6px;margin-top:4px"><div class="num" style="font-size:32px">' + (mgMode ? Math.round(avg) : avg.toFixed(1)) + '</div><div class="body" style="font-weight:700">' + (mgMode ? 'mg' : 'pouches') + '</div></div></div>' +
     (change !== null ? '<div style="padding:6px 10px;border-radius:10px;font-size:12px;font-weight:800;background:' + (change <= 0 ? 'var(--accent-dim);color:var(--accent)' : 'rgba(245,160,74,0.12);color:var(--warn)') + '">' + (change <= 0 ? '−' : '+') + Math.abs(change) + '% vs previous ' + ui.range + '</div>' : '') + '</div>' +
     '<div class="bars" style="height:120px;margin-top:16px;gap:' + (n === 7 ? 10 : 3) + 'px">' +
-    vals.map((v, i) => '<div class="bar" style="height:' + Math.round(v / max * 120) + 'px;background:' + (tgts[i] !== null && v > tgts[i] ? 'var(--warn)' : 'var(--accent)') + '"></div>').join('') + '</div>' +
+    vals.map((v, i) => '<div class="bar" style="height:' + Math.round(v / max * 120) + 'px;background:' + (tgts[i] !== null && v > tgts[i] ? 'var(--warn)' : 'var(--soft)') + '"></div>').join('') + '</div>' +
     '<div class="axis"><span>' + fmtDay(from) + '</span><span>Today</span></div></div>' +
     '<div class="grid2">' + stat('Pouches', st.avgCount.toFixed(1) + ' a day', st.total + ' in total') + stat('Time in', fmtMin(st.avgDuration), 'Average per pouch') +
-    stat('Nicotine-free', fmtMin((freeHours || 0) * 60), 'Below ' + LOW_NGML + ' ng/mL, per full day') + stat('Spent', pricesKnown(settings) ? fmtMoney(st.avgSpend * n) : '–', pricesKnown(settings) ? 'This ' + ui.range : 'Add prices in Profile') + '</div>' +
+    stat('Below ' + LOW_NGML + ' ng/mL', fmtMin((freeHours || 0) * 60), 'Average per full day') + stat('Spent', pricesKnown(settings) ? fmtMoney(st.avgSpend * n) : '–', pricesKnown(settings) ? 'This ' + ui.range : 'Add prices in Profile') + '</div>' +
     '<div class="label" style="margin-top:4px">Days</div><div class="list">' + days + '</div>';
 }
 
@@ -802,8 +844,8 @@ function overlayCraving() {
     return '<div class="sheet"><div class="grab"></div><div class="h1">Passed.</div><div class="body" style="font-size:16px;color:var(--soft)">That is ' + since + ' craving' + (since === 1 ? '' : 's') + ' logged that passed without a pouch.</div><button class="btn primary full" data-act="close">Done</button></div>';
   }
   if (o.stage === 'had') {
-    return '<div class="sheet"><div class="grab"></div><div class="h1" style="font-size:24px">Logged honestly. Your progress stays.</div>' +
-      '<div class="body" style="font-size:15px;color:var(--soft)">One pouch does not undo the time before it. Your record stays, and the plan picks up from here.</div>' +
+    return '<div class="sheet"><div class="grab"></div><div class="h1" style="font-size:24px">Your record stays.</div>' +
+      '<div class="body" style="font-size:15px;color:var(--soft)">One pouch does not undo the time before it. The plan picks up from here.</div>' +
       '<button class="btn primary full" data-act="cravingLog">Log the pouch</button><button class="btn outline full" data-act="close">Not now</button></div>';
   }
   const C = 2 * Math.PI * 15;
@@ -888,7 +930,10 @@ const actions = {
   undo() { const s = $toast.dataset.snap; if (s) restore(s); $toast.innerHTML = ''; },
   close() { close(); },
   scrim(t, ev) { if (ev.target === t) close(); },
+  coachWhy() { ui.coachOpen = !ui.coachOpen; render(); },
   putIn() {
+    if (Date.now() - lastFlip < 1500) return;
+    lastFlip = Date.now();
     const snap = snapshot(), p = usualProduct(settings);
     addEntry({ inTs: Date.now(), outTs: null, mg: p.mg, productId: p.id });
     if (persist()) { setStatus('saved'); toast(p.name + ' in', snap); }
@@ -896,7 +941,8 @@ const actions = {
   },
   takeOut() {
     const a = entries.find(e => e.outTs === null);
-    if (!a) return;
+    if (!a || Date.now() - lastFlip < 1500) return;
+    lastFlip = Date.now();
     const snap = snapshot();
     a.outTs = Date.now();
     if (persist()) { setStatus('saved'); toast('Out after ' + fmtMin((a.outTs - a.inTs) / MIN), snap); }
@@ -916,7 +962,7 @@ const actions = {
   dur(t) { overlay.dur = Number(t.dataset.d); renderOverlay(); },
   saveLog() {
     const o = overlay, p = settings.products.find(x => x.id === o.productId) || usualProduct(settings);
-    const snap = snapshot();
+    const snap = snapshot(), free = aftercareState(entries, settings, Date.now());
     if (o.when === 'now') {
       if (entries.some(e => e.outTs === null)) return;
       addEntry({ inTs: Date.now(), outTs: null, mg: p.mg, productId: p.id, ...(o.tag ? { tag: o.tag } : {}) });
@@ -928,7 +974,11 @@ const actions = {
       const outTs = still ? null : Math.min(Date.now(), inTs + Math.max(1, Number(o.dur) || 30) * MIN);
       addEntry({ inTs, outTs, mg: p.mg, productId: p.id, ...(o.tag ? { tag: o.tag } : {}) });
     }
-    if (persist()) { setStatus('saved'); toast('Logged ' + p.name, snap); }
+    if (persist()) {
+      setStatus('saved');
+      const days = free && !aftercareState(entries, settings, Date.now()) ? Math.floor(free.sinceMs / DAY) : 0;
+      toast(days ? 'Logged. Your ' + days + ' day' + (days === 1 ? '' : 's') + ' stay on record.' : 'Logged ' + p.name, snap);
+    }
     close();
   },
   openEdit(t) {

@@ -296,7 +296,13 @@ function overnightLow(entries, settings, day, now) {
 function scoreAt(entries, settings, now, plan) {
   if (!plan) return null;
   const B = plan.B, today = dayStart(now);
-  const cur = periodStats(entries, settings, addDays(today, -6), addDays(today, 1), now);
+  // Finished days only, so a pouch taken today cannot move today's score.
+  const cur = periodStats(entries, settings, addDays(today, -7), today, now);
+  // A day with no pouch counts as waiting the whole waking day for the first one.
+  const [bh, bm] = settings.bedTime.split(':').map(Number);
+  const waking = bh * 60 + bm - (wakeTs(today, settings) - today) / MIN;
+  const firsts = cur.days.map(d => d.count === 0 ? waking : d.firstAfterWake).filter(x => x !== null);
+  const curFirst = firsts.length ? mean(firsts) : null;
   const parts = [];
   if (B.avgGap && cur.avgGap !== null) {
     parts.push({ label: 'Gaps between pouches', value: fmtMin(cur.avgGap) + ' avg',
@@ -307,9 +313,9 @@ function scoreAt(entries, settings, now, plan) {
   parts.push({ label: 'Overnight low', value: fmtMin(night * 60),
     score: clamp(night / 12 * 100, 0, 100),
     why: 'Longest stretch below ' + LOW_NGML + ' ng/mL last night, the level below nicotine gum. The time you go without every day.' });
-  if (B.avgFirst !== null && cur.avgFirst !== null) {
-    parts.push({ label: 'First pouch after waking', value: fmtMin(cur.avgFirst),
-      score: clamp(50 + (cur.avgFirst - B.avgFirst) / 60 * 50, 0, 100),
+  if (B.avgFirst !== null && curFirst !== null) {
+    parts.push({ label: 'First pouch after waking', value: fmtMin(curFirst),
+      score: clamp(50 + (curFirst - B.avgFirst) / 60 * 50, 0, 100),
       why: 'In your baseline week it was ' + fmtMin(B.avgFirst) + '. In smoking research, a longer wait after waking is a sign of lower dependence; this is still to be confirmed for pouches.' });
   }
   if (B.avgMg > 0) {
@@ -341,32 +347,32 @@ function coachTip(ctx) {
     const outAt = active.inTs + usual * MIN;
     if (now < outAt) {
       return { title: 'Take it out at ' + fmtTime(outAt) + '.',
-        why: 'That is your usual ' + usual + ' minutes. Keeping to it keeps today\'s estimate on track.',
+        why: 'That is your usual ' + usual + ' minutes.',
         benefit: 'A shorter time in means less nicotine from this pouch.' };
     }
-    return null;
+    return { title: 'Take it out now.',
+      why: 'It has been in longer than your usual ' + usual + ' minutes.',
+      benefit: 'A shorter time in means less nicotine from this pouch.' };
   }
-  if (plan.mode === 'count' && today.count >= t.count) {
-    return { title: t.count === 0 ? 'This week\'s target is zero.' : 'You have reached today\'s target of ' + t.count + '.',
-      why: 'Week ' + plan.week + ' of your plan. Holding here is what moves the plan on next week.',
-      benefit: 'Each pouch you skip today is a lower level tonight' + saving + '.' };
-  }
-  if (plan.mode === 'strength' && today.mg >= t.mg) {
-    return { title: 'You have reached today\'s ' + t.mg + ' mg.',
-      why: 'Week ' + plan.week + ' of your plan.', benefit: 'Stopping here keeps the plan on schedule' + saving + '.' };
+  const count = plan.mode === 'count';
+  const val = count ? today.count : today.mg, ref = count ? t.count : t.mg, unit = count ? '' : ' mg';
+  if (val >= ref) {
+    return { title: ref === 0 ? 'This week\'s target is zero.' : val > ref ? 'That is ' + val + unit + ' today. The plan was ' + ref + unit + '.' : 'That is today\'s target of ' + ref + unit + '.',
+      why: 'Week ' + plan.week + ' of your plan. The plan moves on after a week that meets its target.',
+      benefit: 'Each pouch you skip today lowers tonight\'s level' + saving + '.' };
   }
   const last = [...entries].reverse().find(e => e.outTs);
   if (last) {
     const next = last.outTs + t.gap * MIN;
-    const left = plan.mode === 'count' ? (t.count - today.count) + ' left today' : (t.mg - today.mg) + ' mg left today';
+    const sofar = 'Today so far: ' + val + unit + ' of ' + ref + unit + '.';
     if (now < next) {
-      return { title: 'Next pouch from ' + fmtTime(next) + '.',
-        why: 'This week\'s gap is ' + fmtMin(t.gap) + '. Your baseline gap was ' + fmtMin(plan.B.avgGap || 60) + '. ' + left + '.',
-        benefit: 'A longer gap lets your level fall further' + saving + '.' };
+      return { title: 'Next not before ' + fmtTime(next) + '.',
+        why: 'This week\'s gap is ' + fmtMin(t.gap) + '. Your baseline gap was ' + fmtMin(plan.B.avgGap || 60) + '. ' + sofar,
+        benefit: 'A longer gap lets your level fall further.' };
     }
-    return { title: 'You are clear for one, within plan (' + left + ').',
-      why: 'Your last pouch came out ' + fmtMin((now - last.outTs) / MIN) + ' ago, past this week\'s ' + fmtMin(t.gap) + ' gap.',
-      benefit: 'Waiting a little longer still lowers your level' + saving + '.' };
+    return { title: 'Within plan.',
+      why: 'Your last pouch came out ' + fmtMin((now - last.outTs) / MIN) + ' ago, past this week\'s ' + fmtMin(t.gap) + ' gap. ' + sofar,
+      benefit: 'Each pouch you skip lowers tonight\'s level' + saving + '.' };
   }
   return null;
 }
@@ -374,6 +380,15 @@ function coachTip(ctx) {
 // ---- Aftercare ----
 
 const CHECKIN_DAYS = [2, 3, 7, 10, 14, 30, 90, 180, 365];
+
+// Longest stretch between one pouch coming out and the next going in.
+function longestGap(entries) {
+  let longest = 0;
+  for (let i = 1; i < entries.length; i++) {
+    if (entries[i - 1].outTs) longest = Math.max(longest, entries[i].inTs - entries[i - 1].outTs);
+  }
+  return longest;
+}
 
 function aftercareState(entries, settings, now) {
   if (!entries.length || entries.some(e => !e.outTs)) return null;
@@ -383,10 +398,7 @@ function aftercareState(entries, settings, now) {
   const day = Math.floor(sinceMs / DAY) + 1;
   const ref = periodStats(entries, settings, addDays(dayStart(lastOut), -6), addDays(dayStart(lastOut), 1), now);
   const daysFree = sinceMs / DAY;
-  let longest = 0;
-  for (let i = 1; i < entries.length; i++) {
-    if (entries[i - 1].outTs) longest = Math.max(longest, entries[i].inTs - entries[i - 1].outTs);
-  }
+  const longest = longestGap(entries);
   const milestone = [...CHECKIN_DAYS].reverse().find(d => day >= d) || null;
   const confirmed = settings.confirmations.some(c => c.fromTs === lastOut && c.day >= (milestone || 0));
   return {
