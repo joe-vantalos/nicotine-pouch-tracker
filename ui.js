@@ -256,6 +256,11 @@ function doseNote(c) {
     '<div class="small" style="margin-top:4px">This pouch went in within an hour of the last one. Most of the last one is still in your blood, because it halves only about every 2 hours.</div></div>';
 }
 
+// A day's ring: hours below the low level, with a number inside.
+function dayRing(hours, num, over) {
+  return '<span class="dayring">' + ring(hours / 24, 'var(--mint-hot)', 36, 2.8) + (num === null ? '' : '<span class="daynum"' + (over ? ' style="color:var(--warn)"' : '') + '>' + num + '</span>') + '</span>';
+}
+
 // Each ring is time spent below the low level that day, so a pouch-free day is the fullest.
 // The number is the day's pouches, amber when over target. Days before logging began are blank.
 function weekStrip(c) {
@@ -271,7 +276,7 @@ function weekStrip(c) {
     const hours = tracked ? hoursBelow(levelSeries(entries, d, Math.min(addDays(d, 1), c.now), c.now, settings), LOW_NGML) : 0;
     const label = new Date(d).toLocaleDateString('en-GB', { weekday: 'short' })[0];
     s += '<button data-act="openDay" data-day="' + d + '" class="' + (i === 0 ? 'today' : '') + '" aria-label="' + esc(fmtDay(d)) + ', ' + st.count + ' pouches' + (over ? ', over target' : '') + (tracked ? ', ' + fmtMin(hours * 60) + ' below ' + LOW_NGML + ' ng/mL' : '') + '">' +
-      '<span class="dayring">' + ring(hours / 24, 'var(--mint-hot)', 36, 2.8) + (tracked ? '<span class="daynum"' + (over ? ' style="color:var(--warn)"' : '') + '>' + st.count + '</span>' : '') + '</span>' + label + '</button>';
+      dayRing(hours, tracked ? st.count : null, over) + label + '</button>';
   }
   return s + '</div>' + (first === null ? '' : '<div class="small" style="text-align:center;margin-top:6px">Ring: hours below ' + LOW_NGML + ' ng/mL. Number: pouches.</div>') + '</div>';
 }
@@ -909,23 +914,26 @@ function viewHistory(c) {
   const pAvg = done.length && prevFrom >= firstDay ? avgOf(periodStats(entries, settings, prevFrom, from, c.now).days) : null;
   const change = pAvg ? Math.round((avg / pAvg - 1) * 100) : null;
   const freeHours = mean(st.days.filter(d => d.day < c.today).map(d => hoursBelow(levelSeries(entries, d.day, addDays(d.day, 1), c.now, settings), LOW_NGML)));
-  const stat = (l, v, s) => '<div class="card" style="padding:12px 14px"><div class="label">' + l + '</div><div class="num" style="font-size:20px;margin-top:4px">' + v + '</div><div class="small">' + s + '</div></div>';
+  const belowLow = '<div class="card" style="padding:12px 14px"><div class="row" style="align-items:flex-start"><div class="label">Below ' + LOW_NGML + ' ng/mL</div>' + ring((freeHours || 0) / 24, 'var(--mint-hot)', 28, 3.2) + '</div><div class="num" style="margin-top:2px">' + fmtMin((freeHours || 0) * 60) + '</div><div class="small">Average per full day</div></div>';
+  const averaged = (mgMode ? Math.round(avg) + ' mg' : avg.toFixed(1) + ' pouches');
+  const moved = change === null ? '' : (change === 0 ? 'Level with' : change < 0 ? 'Down ' + Math.abs(change) + '% on' : 'Up ' + change + '% on') + ' the previous ' + done.length + ' days. ';
   let days = '';
   [...st.days].reverse().forEach(d => {
     const ok = c.plan && d.day < c.plan.start ? null : onTarget(c.plan, d);
-    days += '<button class="list-row" data-act="openDay" data-day="' + d.day + '"><div><div style="font-size:14px;font-weight:600">' + (d.day === c.today ? 'Today' : fmtDay(d.day)) + '</div>' +
-      '<div class="small">' + d.count + ' pouch' + (d.count === 1 ? '' : 'es') + ' · ' + fmtMin(d.timeIn / MIN) + ' in' + (ok === false ? ' · over target' : '') + '</div></div>' +
+    const below = hoursBelow(levelSeries(entries, d.day, Math.min(addDays(d.day, 1), c.now), c.now, settings), LOW_NGML);
+    days += '<button class="list-row" data-act="openDay" data-day="' + d.day + '"><div class="row" style="gap:12px;justify-content:flex-start">' + dayRing(below, d.count, ok === false) + '<div><div style="font-size:14px;font-weight:600">' + (d.day === c.today ? 'Today' : fmtDay(d.day)) + '</div>' +
+      '<div class="small">' + d.count + ' pouch' + (d.count === 1 ? '' : 'es') + ' · ' + fmtMin(d.timeIn / MIN) + ' in' + (ok === false ? ' · over target' : '') + '</div></div></div>' +
       '<div class="row" style="gap:10px"><span style="font-size:14px;font-weight:700;color:' + (ok === false ? 'var(--warn)' : 'var(--text)') + '">' + d.mg + ' mg</span>' + ICON_NEXT + '</div></button>';
   });
   return header('History', '') +
     '<div class="segment" style="grid-template-columns:1fr 1fr"><button class="' + (n === 7 ? 'on' : '') + '" aria-pressed="' + !!(n === 7) + '" data-act="range" data-r="week">Week</button><button class="' + (n === 30 ? 'on' : '') + '" aria-pressed="' + !!(n === 30) + '" data-act="range" data-r="month">Month</button></div>' +
-    '<div class="card"><div class="row" style="align-items:flex-start"><div><div class="label">' + (done.length ? 'Average a full day' : 'Today so far') + '</div><div class="row" style="justify-content:flex-start;align-items:baseline;gap:6px;margin-top:4px"><div class="num" style="font-size:44px">' + (mgMode ? Math.round(avg) : avg.toFixed(1)) + '</div><div class="body">' + (mgMode ? 'mg' : 'pouches') + '</div></div><div class="small">' + st.total + ' pouches in total' + (pricesKnown(settings) ? ' · ' + fmtMoney(st.avgSpend * st.days.length) + ' this ' + ui.range : '') + '</div></div>' +
-    (change !== null ? '<div style="padding:6px 10px;border-radius:999px;white-space:nowrap;flex:none;font-size:12px;font-weight:700;background:' + (change <= 0 ? 'var(--accent-dim);color:var(--accent)' : 'rgba(245,160,74,0.12);color:var(--warn)') + '">' + (change <= 0 ? '−' : '+') + Math.abs(change) + '% vs previous ' + done.length + ' days</div>' : '') + '</div>' +
-    '<div class="ticks" style="height:' + CHART_H + 'px;margin-top:16px;gap:' + (n === 7 ? 10 : 3) + 'px">' + st.days.map(dayCol).join('') + '</div>' +
+    '<div class="coach-tile' + (change > 0 ? ' over' : '') + '"><div class="coach-main" style="display:block"><div class="coach-title">' + (done.length ? averaged + ' a full day.' : 'Today so far: ' + averaged + '.') + '</div>' +
+    '<div class="coach-benefit">' + moved + st.total + ' pouches in total' + (pricesKnown(settings) ? ', ' + fmtMoney(st.avgSpend * st.days.length) + ' this ' + ui.range : '') + '.</div></div></div>' +
+    '<div class="card">' +
+    '<div class="ticks" style="height:' + CHART_H + 'px;gap:' + (n === 7 ? 10 : 3) + 'px">' + st.days.map(dayCol).join('') + '</div>' +
     '<div class="axis"><span>' + fmtDay(from) + '</span><span>Today</span></div>' +
     '<div class="small" style="margin-top:6px">One tick per pouch' + (mgMode ? ', sized by mg' : '') + (tgts.some(x => x !== null) ? '. The line marks the plan.' : '.') + '</div></div>' +
-    '<div class="grid2">' + stat('Time in', fmtMin(st.avgDuration), 'Average per pouch') +
-    stat('Below ' + LOW_NGML + ' ng/mL', fmtMin((freeHours || 0) * 60), 'Average per full day') + '</div>' +
+    '<div class="grid2">' + planStat('Time in', fmtMin(st.avgDuration), 'Average per pouch') + belowLow + '</div>' +
     '<div class="label section" role="heading" aria-level="2">Days</div><div class="list">' + days + '</div>';
 }
 
@@ -941,11 +949,10 @@ function viewProfile(c) {
       '<div class="row" style="gap:6px"><button class="pill" data-act="newTin" data-id="' + esc(p.id) + '">New tin</button><button class="pill" data-act="openProduct" data-id="' + esc(p.id) + '">Edit</button></div></div>';
   });
   const t = c.plan ? c.plan.targets : null;
+  const planTile = (title, note) => '<div class="coach-tile"><a class="coach-main" href="#plan"><span class="coach-title" style="font-size:16px">' + esc(title) + '</span>' + (note ? '<span class="coach-benefit">' + esc(note) + '</span>' : '') + '<span class="coach-why">Plan' + chevron(false) + '</span></a></div>';
   return header('Profile', first ? 'Tracking since ' + first : '', 'now') +
-    '<div class="label section" role="heading" aria-level="2">Your plan</div>' +
-    (c.plan ? '<a class="card" href="#plan"><div class="row"><div class="strong">Week ' + c.plan.week + ' · step ' + c.plan.level + ' of ' + c.plan.N + ' · ' + (c.plan.mode === 'count' ? 'fewer pouches' : 'lower strength') + '</div>' + ICON_NEXT + '</div>' +
-      '<div class="small" style="margin-top:4px">This week: ' + (c.plan.mode === 'count' ? t.count + ' pouches' : t.mg + ' mg') + ' a day, gaps of ' + fmtMin(t.gap) + '. Zero by ' + fmtDay(c.plan.zeroBy) + '.</div></a>'
-      : '<a class="card" href="#plan"><div class="strong">' + (c.base.complete ? 'Baseline ready. Start your plan.' : 'Baseline day ' + c.base.day + ' of 7') + '</div></a>') +
+    (c.plan ? planTile('Week ' + c.plan.week + ' · step ' + c.plan.level + ' of ' + c.plan.N + ' · ' + (c.plan.mode === 'count' ? 'fewer pouches' : 'lower strength'), 'This week: ' + (c.plan.mode === 'count' ? t.count + ' pouches' : t.mg + ' mg') + ' a day, gaps of ' + fmtMin(t.gap) + '. Zero by ' + fmtDay(c.plan.zeroBy) + '.')
+      : planTile(c.base.complete ? 'Baseline ready. Start your plan.' : 'Baseline day ' + c.base.day + ' of 7', '')) +
     '<div class="label section" role="heading" aria-level="2">You</div><div class="list"><div class="list-row"><div><div style="font-size:14px;font-weight:600">Usual pouch</div></div>' +
     '<select aria-label="Usual pouch" data-act-change="usual" class="inlinefield">' +
     settings.products.map(p => '<option value="' + esc(p.id) + '"' + (p.id === settings.usualProductId ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select></div>' +
@@ -1482,7 +1489,7 @@ function route() { const r = location.hash.slice(1); return VIEWS[r] ? r : 'now'
 function render() {
   const r = route(), c = context();
   $view.innerHTML = VIEWS[r](c);
-  document.body.dataset.mood = r === 'plan' ? 'away' : r === 'nicotine' ? (c.active ? 'in' : c.after ? 'free' : 'away') : r === 'whatif' ? (c.active || ui.pick !== 'none' ? 'in' : c.after ? 'free' : 'away') : r !== 'now' ? 'calm' : c.active ? 'in' : c.after ? 'free' : c.plan && (c.plan.mode === 'count' ? c.todayStats.count > c.plan.targets.count : c.todayStats.mg > c.plan.targets.mg) ? 'over' : 'away';
+  document.body.dataset.mood = r === 'nicotine' ? (c.active ? 'in' : c.after ? 'free' : 'away') : r === 'whatif' ? (c.active || ui.pick !== 'none' ? 'in' : c.after ? 'free' : 'away') : r !== 'now' ? 'away' : c.active ? 'in' : c.after ? 'free' : c.plan && (c.plan.mode === 'count' ? c.todayStats.count > c.plan.targets.count : c.todayStats.mg > c.plan.targets.mg) ? 'over' : 'away';
   if (r === 'nicotine') showReading();
   $tabs.querySelectorAll('[data-tab]').forEach(a => {
     a.classList.toggle('on', a.dataset.tab === r);

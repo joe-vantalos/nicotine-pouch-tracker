@@ -50,7 +50,6 @@ body::before {
     radial-gradient(90% 320px at 100% 74%, rgba(var(--light), 0.42), transparent 100%),
     radial-gradient(80% 260px at 5% 102%, rgba(var(--light-2), 0.4), transparent 100%);
 }
-body[data-mood="calm"]::before { opacity: 0.55; }
 body[data-mood="in"] { --light: 200, 215, 235; --light-2: 70, 90, 120; --light-top: 0.5; }
 body[data-mood="over"] { --light: 255, 150, 50; --light-2: 60, 45, 35; --light-top: 0.55; }
 body[data-mood="free"] { --light-top: 0.95; }
@@ -178,14 +177,14 @@ a { color: inherit; text-decoration: none; }
 .btn.primary { background: var(--text); color: var(--ground); }
 .btn.accent { background: var(--accent); color: var(--ground); }
 .btn.quiet { background: var(--raised); color: var(--text); }
-.btn.outline { background: transparent; border: 1px solid var(--line); color: var(--soft); }
+.btn.outline { background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); color: var(--soft); }
 .btn.outline.accent-line { border-color: var(--accent-line); color: var(--accent); }
 .btn.danger { background: transparent; border: 1px solid rgba(240, 138, 138, 0.35); color: var(--danger); }
 .btn.full { width: 100%; }
 .btn.flex { flex: 1; }
 .btn:disabled { opacity: 0.4; cursor: default; }
 .icon-btn { width: 44px; height: 44px; border-radius: 22px; background: var(--raised); border: none; display: inline-flex; align-items: center; justify-content: center; color: var(--soft); flex: none; }
-.avatar { width: 44px; height: 44px; border-radius: 22px; background: var(--raised); display: inline-flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600; color: var(--soft); flex: none; }
+.avatar { width: 44px; height: 44px; border-radius: 22px; background: rgba(11, 12, 14, 0.55); border: 1px solid var(--tile-edge); display: inline-flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600; color: var(--soft); flex: none; }
 .linkish { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: transparent; font-size: 14px; font-weight: 500; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--faint); }
 
 /* One selected style everywhere. Solid white is kept for the one primary button. */
@@ -244,7 +243,7 @@ a { color: inherit; text-decoration: none; }
 .switch.on span { background: var(--ground); }
 .xaxis { position: relative; height: 16px; margin-top: 6px; font-size: 11px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
 .xaxis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
-.inlinefield { background: var(--raised); border: 1px solid var(--line); border-radius: 12px; height: 44px; padding: 0 10px; font-size: 14px; font-weight: 600; color-scheme: dark; min-width: 0; max-width: 200px; }
+.inlinefield { background: rgba(255, 255, 255, 0.09); border: 1px solid var(--tile-edge); border-radius: 12px; height: 44px; padding: 0 10px; font-size: 14px; font-weight: 600; color-scheme: dark; min-width: 0; max-width: 200px; }
 
 /* Toast: above the navigation and above any open sheet. */
 #toast { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30; width: max-content; max-width: calc(100% - 32px); }
