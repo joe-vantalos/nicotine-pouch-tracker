@@ -52,7 +52,10 @@ function dayStats(entries, settings, day, now) {
   const list = entriesBetween(entries, day, addDays(day, 1));
   const gaps = [];
   for (let i = 1; i < list.length; i++) {
-    if (list[i - 1].outTs) gaps.push((list[i].inTs - list[i - 1].outTs) / MIN);
+    if (!list[i - 1].outTs) continue;
+    const gap = (list[i].inTs - list[i - 1].outTs) / MIN;
+    // An estimated start can land right after the last pouch, and that gap means nothing.
+    if (!list[i].est || gap >= 5) gaps.push(gap);
   }
   const first = list.length ? (list[0].inTs - wakeTs(day, settings)) / MIN : null;
   return {
@@ -61,6 +64,7 @@ function dayStats(entries, settings, day, now) {
     mg: list.reduce((s, e) => s + e.mg, 0),
     durations: list.filter(e => e.outTs && !e.est).map(e => (e.outTs - e.inTs) / MIN),
     timeIn: list.reduce((s, e) => s + ((e.outTs || now) - e.inTs), 0),
+    timeInEst: list.some(e => e.est),
     gaps: gaps.filter(g => g >= 0),
     firstAfterWake: first !== null && first >= 0 ? first : null,
     spend: spendFor(list, settings)

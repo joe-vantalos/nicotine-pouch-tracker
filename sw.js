@@ -4,15 +4,15 @@
 //   new release shows straight away; the stored copy is used offline.
 // - Scripts, styles, icons, font: stored copy first. Their file names carry a
 //   version (ui.js?v=16), so a release that changes a file must bump its ?v=.
-const CACHE = 'pouch-tracker-v22';
+const CACHE = 'pouch-tracker-v23';
 const PAGE = './';
 const SHELL = [
   PAGE,
-  'styles.css?v=26',
+  'styles.css?v=27',
   'store.js?v=9',
-  'model.js?v=18',
+  'model.js?v=19',
   'learn.js?v=10',
-  'ui.js?v=37',
+  'ui.js?v=39',
   'manifest.webmanifest?v=3',
   'icons/logo.svg?v=3',
   'icons/trail-favicon-32.png',

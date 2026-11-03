@@ -17,7 +17,7 @@ const $toast = document.getElementById('toast');
 const $tabs = document.getElementById('tabs');
 const $importFile = document.getElementById('importFile');
 
-const APP_VERSION = '2.0.0-rc.4';
+const APP_VERSION = '2.0.0-rc.5';
 const TAGS = ['Work', 'After food', 'Drinking', 'Stress', 'Boredom', 'Habit'];
 const ICON_BACK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
 const ICON_CLOSE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>';
@@ -398,7 +398,8 @@ function logList(list, c) {
   [...list].reverse().forEach(e => {
     const p = productFor(e, settings), i = entries.indexOf(e);
     const prev = i > 0 ? entries[i - 1] : null;
-    const gap = prev && prev.outTs && dayStart(prev.inTs) === dayStart(e.inTs) ? 'gap before ' + fmtMin((e.inTs - prev.outTs) / MIN) : 'first of the day';
+    const gapMin = prev && prev.outTs && dayStart(prev.inTs) === dayStart(e.inTs) ? (e.inTs - prev.outTs) / MIN : null;
+    const gap = gapMin === null ? 'first of the day' : !e.est ? 'gap before ' + fmtMin(gapMin) : gapMin >= 5 ? 'gap before about ' + fmtMin(gapMin) : null;
     const detail = [p.id === settings.usualProductId ? null : p.name, gap, e.tag, e.est ? 'time estimated' : null].filter(Boolean).map(esc).join(' · ');
     s += '<button class="list-row" data-act="openEdit" data-in="' + e.inTs + '"><div>' +
       '<div style="font-size:14px;font-weight:600;font-variant-numeric:tabular-nums">' + fmtTime(e.inTs) + ' – ' + (e.outTs ? fmtTime(e.outTs) : 'now') + '</div><div class="small">' + detail + '</div></div>' +
@@ -673,12 +674,12 @@ function viewWhatIf(c) {
       count: c.todayStats.count + (e ? 1 : 0), mg: c.todayStats.mg + (e ? p.mg : 0) };
   }
   const k = ui.pick, f = F[k], n = F.none;
-  const labels = { none: 'No more today', now: c.active ? 'One straight after' : 'One now', wait: 'Wait until ' + fmtTime(waitAt) };
+  const labels = { none: c.after ? 'Stay at none' : 'No more today', now: c.active ? 'One straight after' : 'One now', wait: 'Wait until ' + fmtTime(waitAt) };
   const opts = ['none', 'now', 'wait'].map(o => '<button class="' + (k === o ? 'on' : '') + '" aria-pressed="' + !!(k === o) + '" data-act="pick" data-k="' + o + '" style="min-height:48px">' + labels[o] + '</button>').join('');
 
   const amber = 'var(--warn)', green = 'var(--accent)', soft = 'var(--soft)';
   const brain = !f.e
-    ? { tag: 'Ride it out', c: amber, text: n.backFrom ? (c.now >= n.backFrom ? 'Craving has likely come back: it usually returns 60 to 90 minutes after a pouch goes in, and yours went in at ' + fmtTime(last.inTs) + '.' : 'Craving likely back from about ' + fmtTime(n.backFrom) + ' to ' + fmtTime(n.backTo) + '.') + ' It peaks and passes, with or without a pouch.' : 'Cravings pass with or without a pouch.' }
+    ? { tag: 'Ride it out', c: amber, text: n.backFrom && !c.after ? (c.now >= n.backFrom ? 'Craving has likely come back: it usually returns 60 to 90 minutes after a pouch goes in, and yours went in at ' + fmtTime(last.inTs) + '.' : 'Craving likely back from about ' + fmtTime(n.backFrom) + ' to ' + fmtTime(n.backTo) + '.') + ' It peaks and passes, with or without a pouch.' : 'Cravings pass with or without a pouch.' }
     : k === 'now'
     ? { tag: 'Relief, then again', c: amber, text: 'Craving eases within 5 to 15 minutes, lowest around ' + fmtTime(f.e.inTs + 15 * MIN) + ' to ' + fmtTime(f.e.inTs + 40 * MIN) + '. It is likely back from about ' + fmtTime(f.backFrom) + ' to ' + fmtTime(f.backTo) + '.' }
     : { tag: 'Ride out to ' + fmtTime(waitAt), c: amber, text: 'Ride out this craving until ' + fmtTime(waitAt) + '. That pouch eases it within 15 minutes; it is likely back from about ' + fmtTime(f.backFrom) + ' to ' + fmtTime(f.backTo) + '.' };
@@ -703,16 +704,16 @@ function viewWhatIf(c) {
   // No more is best for sleep and the plan. If the craving is strong, waiting beats one
   // now for the gap, but a later pouch leaves more in you at bedtime: say both.
   const under = target !== null ? target - (c.plan.mode === 'strength' ? n.mg : n.count) : null;
-  const sugNow = 'You go to bed at about ' + n.bed.toFixed(1) + ' ng/mL' + (under > 0 ? ', and ' + under + (unit || (under === 1 ? ' pouch' : ' pouches')) + ' under your plan today' : '') + '.';
-  const sugWhy = 'If the craving is strong, waiting until ' + fmtTime(waitAt) + ' keeps to your gap.' +
+  const sugNow = c.after ? 'Day ' + c.after.day + ' without a pouch. One now would start the level again.' : 'You go to bed at about ' + n.bed.toFixed(1) + ' ng/mL' + (under > 0 ? ', and ' + under + (unit || (under === 1 ? ' pouch' : ' pouches')) + ' under your plan today' : '') + '.';
+  const sugWhy = c.after ? 'A craving peaks and passes, with or without a pouch.' : 'If the craving is strong, waiting until ' + fmtTime(waitAt) + ' keeps to your gap.' +
     (F.wait.bed > F.now.bed + 0.05 ? ' It does not help sleep: a later pouch leaves about ' + F.wait.bed.toFixed(1) + ' ng/mL at bedtime, against ' + F.now.bed.toFixed(1) + ' for one now.' : '');
   const center = '<div class="label dial-state">' + esc(bedLabel) + '</div><div class="hero-num">' + f.bed.toFixed(1) + '</div><div class="small">ng/mL, estimate</div>' +
-    '<div class="dial-level"' + (target !== null && used > target ? ' style="color:var(--warn)"' : '') + '>' + (target !== null ? used + unit + ' of ' + target + unit + ' today' : f.count + ' today') + '</div>';
-  return header('What if', fmtTime(c.now) + (last ? ' · last pouch in at ' + fmtTime(last.inTs) : '') + ' · about ' + fmtNg(levelNow(base, c.now, 'mid')) + ' ng/mL now', 'nicotine') +
+    '<div class="dial-level"' + (target !== null && used > target ? ' style="color:var(--warn)"' : '') + '>' + (target !== null && !c.after ? used + unit + ' of ' + target + unit + ' today' : f.count + ' today') + '</div>';
+  return header('What if', fmtTime(c.now) + (last ? ' · last pouch in ' + (c.after ? fmtDay(last.inTs) : 'at ' + fmtTime(last.inTs)) : '') + ' · about ' + fmtNg(levelNow(base, c.now, 'mid')) + ' ng/mL now', 'nicotine') +
     '<div class="segment" style="grid-template-columns:repeat(3,1fr)">' + opts + '</div>' +
     tailDial(c, { center, corners: true, compact: true, adds: f.e, tag: k, label: labels[k] + ': the nicotine in you over the next hours' }) +
-    '<div class="dial-words"><span>' + (f.e ? 'White is what this pouch adds to the tail. ' : 'If you take no more today. ') + 'Times are an estimate.</span></div>' +
-    '<div class="coach-tile"><button class="coach-main" data-act="whatIfWhy" aria-expanded="' + !!ui.whatIfWhy + '"><span class="coach-title">If you can, no more today.</span><span class="coach-benefit">' + esc(sugNow) + '</span><span class="coach-why">' + (ui.whatIfWhy ? 'Less' : 'Why') + chevron(ui.whatIfWhy) + '</span></button>' +
+    '<div class="dial-words"><span>' + (f.e ? 'White is what this pouch adds to the tail. ' : c.after ? 'If you stay at none. ' : 'If you take no more today. ') + 'Times are an estimate.</span></div>' +
+    '<div class="coach-tile"><button class="coach-main" data-act="whatIfWhy" aria-expanded="' + !!ui.whatIfWhy + '"><span class="coach-title">' + (c.after ? 'Stay at none.' : 'If you can, no more today.') + '</span><span class="coach-benefit">' + esc(sugNow) + '</span><span class="coach-why">' + (ui.whatIfWhy ? 'Less' : 'Why') + chevron(ui.whatIfWhy) + '</span></button>' +
     (ui.whatIfWhy ? '<div class="coach-more">' + esc(sugWhy) + '</div>' : '') + '</div>' +
     '<div class="label section" role="heading" aria-level="2">What changes · ' + esc(labels[k]) + '</div><div class="list">' + rows + '</div>' +
     '<div class="small">Each choice is your usual pouch, ' + esc(p.name) + ', for ' + c.usualMin + ' minutes. Estimates from your log and peer-reviewed studies, mostly of smokers and snus users. Information, not medical advice.</div>';
@@ -798,7 +799,7 @@ function planDial(vals, level, center, opt) {
     pieces += '<path d="' + shape + '" fill="' + fill + '"' + (animate ? ' style="animation-delay:' + (i * 40) + 'ms"' : '') + '/>';
     if (cur) glow = '<svg class="dial-glow" viewBox="0 0 ' + size + ' ' + size + '" aria-hidden="true"><path d="' + shape + '"/></svg>';
     const m = (a0 + a1) / 2, r = rim + 9;
-    labels += '<text class="dial-hour' + (cur ? ' on' : '') + '" x="' + (mid + r * Math.sin(m)).toFixed(1) + '" y="' + (mid - r * Math.cos(m) + 4).toFixed(1) + '">' + v + '</text>';
+    labels += '<text class="dial-hour' + (cur ? (opt.even ? ' today' : ' on') : '') + '" x="' + (mid + r * Math.sin(m)).toFixed(1) + '" y="' + (mid - r * Math.cos(m) + 4).toFixed(1) + '">' + v + '</text>';
   });
   return '<div class="dial">' + glow + '<svg class="dial-face' + (animate ? ' draw' : '') + '" viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="' + esc(opt.label) + '">' + labels + pieces + '</svg>' +
     '<div class="dial-center">' + center + '</div>' + opt.corners.map(([side, text, value]) => '<div class="dial-mark ' + side + '"><span>' + text + '</span><b>' + value + '</b></div>').join('') + '</div>';
@@ -928,7 +929,7 @@ function viewHistory(c) {
     const ok = c.plan && d.day < c.plan.start ? null : onTarget(c.plan, d);
     const below = hoursBelow(levelSeries(entries, d.day, Math.min(addDays(d.day, 1), c.now), c.now, settings), LOW_NGML);
     days += '<button class="list-row" data-act="openDay" data-day="' + d.day + '"><div class="row" style="gap:12px;justify-content:flex-start">' + dayRing(below, d.count, ok === false) + '<div><div style="font-size:14px;font-weight:600">' + (d.day === c.today ? 'Today' : fmtDay(d.day)) + '</div>' +
-      '<div class="small">' + d.count + ' pouch' + (d.count === 1 ? '' : 'es') + ' · ' + fmtMin(d.timeIn / MIN) + ' in' + (ok === false ? ' · over target' : '') + '</div></div></div>' +
+      '<div class="small">' + d.count + ' pouch' + (d.count === 1 ? '' : 'es') + ' · ' + (d.timeInEst ? 'about ' : '') + fmtMin(d.timeIn / MIN) + ' in' + (ok === false ? ' · over target' : '') + '</div></div></div>' +
       '<div class="row" style="gap:10px"><span style="font-size:14px;font-weight:700;color:' + (ok === false ? 'var(--warn)' : 'var(--text)') + '">' + d.mg + ' mg</span>' + ICON_NEXT + '</div></button>';
   });
   return header('History', '') +
@@ -1064,7 +1065,7 @@ function overlayCraving() {
   const C = 2 * Math.PI * 15;
   return '<div class="sheet"><div class="grab"></div><div class="row"><div><div class="label accent">Craving logged · ' + fmtTime(o.ts) + '</div><button class="linkish" data-act="cravRemove">Remove it</button></div>' + closeBtn() + '</div>' +
     '<div style="display:flex;justify-content:center"><div style="position:relative;width:180px;height:180px">' +
-    '<svg width="180" height="180" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--raised)" stroke-width="0.8"/><circle id="cravRing" cx="18" cy="18" r="15" fill="none" stroke="#5EE0B0" stroke-width="0.8" stroke-linecap="round" stroke-dasharray="' + (o.left / 300 * C).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 18 18)"/></svg>' +
+    '<svg width="180" height="180" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="rgba(255, 255, 255, 0.18)" stroke-width="0.8"/><circle id="cravRing" cx="18" cy="18" r="15" fill="none" stroke="var(--mint-hot)" stroke-width="0.8" stroke-linecap="round" stroke-dasharray="' + (o.left / 300 * C).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 18 18)"/></svg>' +
     '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="big" id="cravClock" role="timer">' + Math.floor(o.left / 60) + ':' + String(o.left % 60).padStart(2, '0') + '</div><div class="small">' + (o.left === 0 ? 'time is up' : 'give it 5 minutes') + '</div></div></div></div>' +
     '<div class="strong" style="font-size:16px;text-align:center;line-height:1.35">' + (o.left === 0 ? 'How is it now?' : 'A craving rises, peaks and fades.') + '</div>' +
     '<div class="body" style="text-align:center">Drink some water, step outside, or change what you are doing. A craving has no fixed length; waiting gives it room to pass. Over the months, urges come less often and less strongly (Ussher 2013).</div>' +
@@ -1119,7 +1120,7 @@ function overlayPlanChange(c) {
 function overlayDay(c) {
   const st = dayStats(entries, settings, overlay.day, c.now);
   return '<div class="panel"><div class="row"><div><div class="h1" role="heading" aria-level="1" style="font-size:20px">' + (overlay.day === c.today ? 'Today' : fmtDay(overlay.day)) + '</div>' +
-    '<div class="sub">' + st.count + ' pouches · ' + st.mg + ' mg · ' + fmtMin(st.timeIn / MIN) + ' in' + (pricesKnown(settings) ? ' · ' + fmtMoney(st.spend) : '') + '</div></div>' + closeBtn() + '</div>' +
+    '<div class="sub">' + st.count + ' pouches · ' + st.mg + ' mg · ' + (st.timeInEst ? 'about ' : '') + fmtMin(st.timeIn / MIN) + ' in' + (pricesKnown(settings) ? ' · ' + fmtMoney(st.spend) : '') + '</div></div>' + closeBtn() + '</div>' +
     logList(st.list, c) + '<button class="btn outline full" data-act="logForDay">Add a pouch to this day</button></div>';
 }
 

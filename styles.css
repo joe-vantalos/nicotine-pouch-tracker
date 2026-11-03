@@ -25,6 +25,8 @@
   --tile-edge: rgba(255, 255, 255, 0.14);
   --divider: rgba(255, 255, 255, 0.07);
   /* Corners */
+  /* Sheets: dark enough to read on, clear enough to show the colour behind. */
+  --glass: rgba(13, 20, 18, 0.8);
   --r-tile: 18px;
   --r-control: 14px;
   --r-sheet: 24px;
@@ -110,6 +112,7 @@ a { color: inherit; text-decoration: none; }
 .dial-tick.major { stroke: rgba(255, 255, 255, 0.7); }
 .dial-hour { fill: var(--soft); font-size: 11px; font-weight: 600; text-anchor: middle; }
 .dial-hour.on { fill: var(--mint-hot); font-size: 14px; font-weight: 700; }
+.dial-hour.today { fill: var(--text); font-size: 14px; font-weight: 700; }
 .dial-rim { fill: none; stroke: rgba(255, 255, 255, 0.18); stroke-width: 2.4; stroke-linecap: round; }
 .dial-rim.on { stroke-width: 2.8; }
 .dial-now { stroke: var(--text); stroke-width: 2.4; stroke-linecap: round; }
@@ -133,6 +136,12 @@ a { color: inherit; text-decoration: none; }
 .dial.compact .dial-center { padding: 0 18%; }
 .dial.compact .dial-mark.l { left: -44px; }
 .dial.compact .dial-mark.r { right: -44px; }
+@media (max-width: 340px) {
+  .dial.compact { width: 84%; }
+  .dial.compact .dial-level { font-size: 11px; }
+  .dial.compact .dial-mark.l { left: -16px; }
+  .dial.compact .dial-mark.r { right: -16px; }
+}
 .dial-first { font-size: 20px; line-height: 1.25; margin-bottom: 4px; }
 .dial-words { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--soft); }
 .dial-words svg { flex: none; }
@@ -179,8 +188,8 @@ a { color: inherit; text-decoration: none; }
 /* Buttons */
 .btn { height: 52px; border-radius: var(--r-control); border: none; font-size: 16px; font-weight: 600; padding: 0 18px; display: inline-flex; align-items: center; justify-content: center; text-align: center; }
 .btn.primary { background: var(--text); color: var(--ground); }
-.btn.accent { background: var(--accent); color: var(--ground); }
-.btn.quiet { background: var(--raised); color: var(--text); }
+.btn.accent { background: linear-gradient(120deg, #8CFBD2, #44E3A6); color: #05241A; box-shadow: 0 8px 26px rgba(var(--light), 0.3); }
+.btn.quiet { background: rgba(255, 255, 255, 0.13); color: var(--text); }
 .btn.outline { background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); color: var(--soft); }
 .btn.outline.accent-line { border-color: var(--accent-line); color: var(--accent); }
 .btn.danger { background: transparent; border: 1px solid rgba(240, 138, 138, 0.35); color: var(--danger); }
@@ -231,10 +240,10 @@ a { color: inherit; text-decoration: none; }
 
 /* Overlays */
 #overlay:empty { display: none; }
-.scrim { position: fixed; inset: 0; background: rgba(4, 5, 6, 0.72); z-index: 20; display: flex; justify-content: center; }
-.sheet { position: absolute; bottom: 0; width: 100%; max-width: 480px; max-height: 92vh; overflow-y: auto; background: var(--solid); border-radius: var(--r-sheet) var(--r-sheet) 0 0; border-top: 1px solid var(--line); padding: 10px 20px max(24px, calc(env(safe-area-inset-bottom) + 12px)); display: flex; flex-direction: column; gap: 14px; }
-.sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--faint); align-self: center; flex: none; }
-.panel { position: absolute; bottom: 0; width: 100%; max-width: 480px; max-height: 92vh; overflow-y: auto; background: var(--solid); border-radius: var(--r-sheet) var(--r-sheet) 0 0; border-top: 1px solid var(--line); padding: 20px 20px max(24px, calc(env(safe-area-inset-bottom) + 12px)); display: flex; flex-direction: column; gap: 14px; }
+.scrim { position: fixed; inset: 0; background: rgba(4, 5, 6, 0.5); z-index: 20; display: flex; justify-content: center; }
+.sheet { position: absolute; bottom: 0; width: 100%; max-width: 480px; max-height: 92vh; overflow-y: auto; background: var(--glass); -webkit-backdrop-filter: blur(30px) saturate(170%); backdrop-filter: blur(30px) saturate(170%); border-radius: var(--r-sheet) var(--r-sheet) 0 0; border-top: 1px solid rgba(var(--light), 0.55); box-shadow: 0 -14px 50px rgba(var(--light), 0.22); padding: 10px 20px max(24px, calc(env(safe-area-inset-bottom) + 12px)); display: flex; flex-direction: column; gap: 14px; }
+.sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.4); align-self: center; flex: none; }
+.panel { position: absolute; bottom: 0; width: 100%; max-width: 480px; max-height: 92vh; overflow-y: auto; background: var(--glass); -webkit-backdrop-filter: blur(30px) saturate(170%); backdrop-filter: blur(30px) saturate(170%); border-radius: var(--r-sheet) var(--r-sheet) 0 0; border-top: 1px solid rgba(var(--light), 0.55); box-shadow: 0 -14px 50px rgba(var(--light), 0.22); padding: 20px 20px max(24px, calc(env(safe-area-inset-bottom) + 12px)); display: flex; flex-direction: column; gap: 14px; }
 .field { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; border-bottom: 1px solid var(--divider); }
 .field input, .field select { background: transparent; border: 0; height: 44px; padding: 0; font-size: 16px; font-weight: 600; text-align: right; color-scheme: dark; min-width: 0; flex: 1; }
 .field input::placeholder { color: var(--muted); font-weight: 400; opacity: 1; }
@@ -253,7 +262,7 @@ a { color: inherit; text-decoration: none; }
 #toast { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30; width: max-content; max-width: calc(100% - 32px); }
 #toast:empty { display: none; }
 body.locked #toast { bottom: auto; top: max(12px, env(safe-area-inset-top)); }
-.toast { display: flex; align-items: center; gap: 14px; background: var(--track); border-radius: var(--r-control); padding: 8px 8px 8px 16px; min-height: 52px; font-size: 14px; font-weight: 500; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); }
+.toast { display: flex; align-items: center; gap: 14px; background: var(--glass); border: 1px solid var(--tile-edge); -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%); border-radius: var(--r-control); padding: 8px 8px 8px 16px; min-height: 52px; font-size: 14px; font-weight: 500; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); }
 .toast button { min-height: 44px; padding: 0 14px; border-radius: 12px; border: none; background: var(--text); color: var(--ground); font-weight: 600; flex: none; }
 .toast button.quiet { background: rgba(255, 255, 255, 0.14); color: var(--text); margin-left: -8px; }
 .toast.error { background: #3A2326; color: #FBD5D5; padding: 12px 16px; }
