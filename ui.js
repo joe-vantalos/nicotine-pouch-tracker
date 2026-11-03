@@ -156,7 +156,7 @@ function weekStrip(c) {
   let s = '<div class="week">';
   for (let i = 6; i >= 0; i--) {
     const d = addDays(c.today, -i), st = dayStats(entries, settings, d, c.now);
-    const t = targetOn(c.plan, d);
+    const t = c.plan && d >= c.plan.start ? targetOn(c.plan, d) : null;
     const ref = t ? (c.plan.mode === 'count' ? t.count : t.mg) : null;
     const val = c.plan && c.plan.mode === 'strength' ? st.mg : st.count;
     const over = ref !== null && val > ref;
@@ -183,8 +183,10 @@ function pouchCard(c) {
   const last = [...entries].reverse().find(e => e.outTs);
   const since = last ? fmtMin((c.now - last.outTs) / MIN) : '–';
   // Fills while you wait, so the thing that grows here is time away from nicotine.
+  // Hidden from the target on: a full ring would read as good news when the day's plan is used up.
+  const reached = c.plan && (c.plan.mode === 'count' ? c.todayStats.count >= c.plan.targets.count : c.todayStats.mg >= c.plan.targets.mg);
   let gapRing = '';
-  if (c.plan && last) {
+  if (c.plan && last && !reached) {
     const gap = c.plan.targets.gap * MIN, left = last.outTs + gap - c.now;
     gapRing = '<div style="position:relative;width:60px;height:60px;flex:none" role="img" aria-label="' + (left > 0 ? esc(fmtMin(left / MIN)) + ' of this week\'s gap to go' : 'This week\'s gap has passed') + '">' + ring((c.now - last.outTs) / gap, '#5EE0B0', 60, 2.4) +
       (left > 0 ? '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums">' + fmtMin(left / MIN) + '</div>' : '') + '</div>';
@@ -724,15 +726,29 @@ function viewHistory(c) {
   const prev = periodStats(entries, settings, addDays(from, -n), from, c.now);
   const mgMode = c.plan && c.plan.mode === 'strength';
   const vals = st.days.map(d => mgMode ? d.mg : d.count);
-  const tgts = st.days.map(d => { const t = targetOn(c.plan, d.day); return t ? (mgMode ? t.mg : t.count) : null; });
+  // No plan line or amber on days before the plan began: nothing could be over a plan that did not exist.
+  const tgts = st.days.map(d => { const t = c.plan && d.day >= c.plan.start ? targetOn(c.plan, d.day) : null; return t ? (mgMode ? t.mg : t.count) : null; });
   const max = Math.max(1, ...vals, ...tgts.filter(x => x !== null));
+  // One tick per pouch, stacked per day: white up to the target, amber past it, with the target marked.
+  const CHART_H = 120, TICK_GAP = 2;
+  const unit = (CHART_H - TICK_GAP * (Math.max(1, ...st.days.map(d => d.list.length)) - 1)) / max;
+  const dayCol = (d, i) => {
+    let sum = 0, ticks = '';
+    d.list.forEach(e => {
+      const v = mgMode ? e.mg : 1;
+      sum += v;
+      ticks += '<span style="height:' + Math.max(2, v * unit).toFixed(1) + 'px;background:' + (tgts[i] !== null && sum > tgts[i] ? 'var(--warn)' : 'var(--text)') + '"></span>';
+    });
+    const mark = tgts[i] !== null ? '<i class="daytarget" style="bottom:' + (tgts[i] * unit + TICK_GAP * (mgMode ? 0 : Math.max(0, tgts[i] - 1))).toFixed(1) + 'px"></i>' : '';
+    return '<div class="daycol">' + ticks + mark + '</div>';
+  };
   const avg = mgMode ? st.avgMg : st.avgCount, pAvg = mgMode ? prev.avgMg : prev.avgCount;
   const change = pAvg ? Math.round((avg / pAvg - 1) * 100) : null;
   const freeHours = mean(st.days.filter(d => d.day < c.today).map(d => hoursBelow(levelSeries(entries, d.day, addDays(d.day, 1), c.now, settings), LOW_NGML)));
   const stat = (l, v, s) => '<div class="card" style="padding:12px 14px"><div class="label">' + l + '</div><div class="num" style="font-size:20px;margin-top:4px">' + v + '</div><div class="small">' + s + '</div></div>';
   let days = '';
   [...st.days].reverse().forEach(d => {
-    const ok = onTarget(c.plan, d);
+    const ok = c.plan && d.day < c.plan.start ? null : onTarget(c.plan, d);
     days += '<button class="list-row" data-act="openDay" data-day="' + d.day + '"><div><div style="font-size:14px;font-weight:700">' + (d.day === c.today ? 'Today' : fmtDay(d.day)) + '</div>' +
       '<div class="small">' + d.count + ' pouch' + (d.count === 1 ? '' : 'es') + ' · ' + fmtMin(d.timeIn / MIN) + ' in' + (ok === false ? ' · over target' : '') + '</div></div>' +
       '<div class="row" style="gap:10px"><span style="font-size:14px;font-weight:800;color:' + (ok === false ? 'var(--warn)' : 'var(--text)') + '">' + d.mg + ' mg</span>' + ICON_NEXT + '</div></button>';
@@ -741,9 +757,9 @@ function viewHistory(c) {
     '<div class="segment" style="grid-template-columns:1fr 1fr"><button class="' + (n === 7 ? 'on' : '') + '" data-act="range" data-r="week">Week</button><button class="' + (n === 30 ? 'on' : '') + '" data-act="range" data-r="month">Month</button></div>' +
     '<div class="card"><div class="row" style="align-items:flex-start"><div><div class="label">Average a day</div><div class="row" style="justify-content:flex-start;align-items:baseline;gap:6px;margin-top:4px"><div class="num" style="font-size:32px">' + (mgMode ? Math.round(avg) : avg.toFixed(1)) + '</div><div class="body" style="font-weight:700">' + (mgMode ? 'mg' : 'pouches') + '</div></div></div>' +
     (change !== null ? '<div style="padding:6px 10px;border-radius:10px;font-size:12px;font-weight:800;background:' + (change <= 0 ? 'var(--accent-dim);color:var(--accent)' : 'rgba(245,160,74,0.12);color:var(--warn)') + '">' + (change <= 0 ? '−' : '+') + Math.abs(change) + '% vs previous ' + ui.range + '</div>' : '') + '</div>' +
-    '<div class="bars" style="height:120px;margin-top:16px;gap:' + (n === 7 ? 10 : 3) + 'px">' +
-    vals.map((v, i) => '<div class="bar" style="height:' + Math.round(v / max * 120) + 'px;background:' + (tgts[i] !== null && v > tgts[i] ? 'var(--warn)' : 'var(--soft)') + '"></div>').join('') + '</div>' +
-    '<div class="axis"><span>' + fmtDay(from) + '</span><span>Today</span></div></div>' +
+    '<div class="ticks" style="height:' + CHART_H + 'px;margin-top:16px;gap:' + (n === 7 ? 10 : 3) + 'px">' + st.days.map(dayCol).join('') + '</div>' +
+    '<div class="axis"><span>' + fmtDay(from) + '</span><span>Today</span></div>' +
+    '<div class="small" style="margin-top:6px">One tick per pouch' + (mgMode ? ', sized by mg' : '') + (tgts.some(x => x !== null) ? '. The line marks the plan.' : '.') + '</div></div>' +
     '<div class="grid2">' + stat('Pouches', st.avgCount.toFixed(1) + ' a day', st.total + ' in total') + stat('Time in', fmtMin(st.avgDuration), 'Average per pouch') +
     stat('Below ' + LOW_NGML + ' ng/mL', fmtMin((freeHours || 0) * 60), 'Average per full day') + stat('Spent', pricesKnown(settings) ? fmtMoney(st.avgSpend * n) : '–', pricesKnown(settings) ? 'This ' + ui.range : 'Add prices in Profile') + '</div>' +
     '<div class="label" style="margin-top:4px">Days</div><div class="list">' + days + '</div>';
