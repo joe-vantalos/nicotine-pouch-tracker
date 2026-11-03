@@ -205,7 +205,7 @@ function pouchCard(c) {
   return '<div class="hero"><div class="row" style="align-items:flex-start"><div><div class="label">No pouch in</div>' +
     '<div class="hero-num" style="margin-top:10px">' + since + '</div><div class="body" style="margin-top:4px">since the last one</div></div>' + gapRing + '</div>' +
     coachLine(c) +
-    '<div class="stack" style="margin-top:14px"><button class="btn quiet full" data-act="putIn"' + (dataLoaded ? '' : ' disabled') + '>Put in ' + esc(c.usual.name) + '</button>' +
+    '<div class="stack" style="margin-top:14px"><button class="btn primary full" data-act="putIn"' + (dataLoaded ? '' : ' disabled') + '>Put in ' + esc(c.usual.name) + '</button>' +
     '<button class="btn outline accent-line full" data-act="openCraving">I\'m craving</button></div>' + longestLine(c) + '</div>';
 }
 
@@ -343,7 +343,7 @@ function viewAftercare(c) {
     stat('Nicotine in you', a.sinceMs > DAY ? 'None' : 'About ' + fmtNg(levelNow(entries, c.now, 'mid')) + ' ng/mL', 'Estimate, halves about every 2 hours') +
     stat('Longest ever', fmtMin(a.longest / MIN).replace(/^(\d+)h.*/, (m, h) => h >= 48 ? Math.floor(h / 24) + ' days' : m), a.record ? 'This is your record' : 'Your record so far') +
     '</div><div class="label section" role="heading" aria-level="2">Where you should be by now</div><div class="list" style="padding:4px 0">' + phases + '</div>' +
-    '<div class="small" style="padding:0 4px">What usually happens, from studies of people who stopped smoking. Pouch users have not been studied yet. Information, not medical advice. Low mood that does not lift is worth taking to a GP.</div>' +
+    '<div class="small">What usually happens, from studies of people who stopped smoking. Pouch users have not been studied yet. Information, not medical advice. Low mood that does not lift is worth taking to a GP.</div>' +
     '<div class="label section" role="heading" aria-level="2">Cravings you logged</div><div class="card"><div class="bars" style="height:64px">' +
     bars.map(v => '<div class="bar" style="height:' + Math.round(v / maxC * 64) + 'px;background:var(--accent)"></div>').join('') +
     '</div><div class="axis"><span>' + (days === 14 ? '14 days ago' : 'Day 1') + '</span><span>Today</span></div>' +
@@ -384,10 +384,11 @@ function showReading() {
 function timeAxis(from, to, now) {
   const hours = (to - from) / HOUR, step = hours > 18 ? 6 : hours > 9 ? 3 : 2;
   const pct = t => (t - from) / (to - from) * 100;
+  const atStart = pct(now) < 3; // Now sits at the left edge on What if, and needs more room.
   let s = '';
   for (let t = dayStart(from); t < to; t += step * HOUR) {
     const p = pct(t);
-    if (p < 6 || p > 94 || Math.abs(t - now) < (to - from) * 0.1) continue;
+    if (p < (atStart ? 16 : 6) || p > 94 || Math.abs(t - now) < (to - from) * 0.1) continue;
     s += '<span style="left:' + p.toFixed(1) + '%">' + fmtTime(t) + '</span>';
   }
   const n = pct(now);
@@ -531,7 +532,7 @@ function viewNicotine(c) {
   return header('Your body, now and next', fmtDay(c.now) + ' · estimate', 'now') +
     '<div class="card"><div id="lvlRead">' + readingHtml(ts) + '</div><div style="margin-top:14px">' + levelChart(c) + '</div></div>' +
     '<div class="label section" role="heading" aria-level="2">Your body</div>' + systems +
-    '<a class="card" href="#whatif"><div class="row"><div><div class="strong">Thinking about another?</div><div class="small" style="margin-top:2px">See what one now, waiting or none would change</div></div><span style="font-size:14px;font-weight:700;color:var(--warn)">What if</span></div></a>' +
+    '<a class="card" href="#whatif"><div class="row"><div><div class="strong">Thinking about another?</div><div class="small" style="margin-top:2px">See what one now, waiting or none would change</div></div>' + ICON_NEXT + '</div></a>' +
     '<div class="card dashed"><div class="strong" style="font-size:14px">How this is worked out</div><div class="small" style="margin-top:6px">' +
     'Each pouch releases nicotine at the rate measured in studies of similar pouches: ZYN 6 mg (Lunell 2020) and Velo 11 mg (Azzopardi 2026). Pouches of 10 mg and over use the 11 mg rate. ' +
     'Nearly all released nicotine enters the blood through the mouth. It spreads through about 2.6 litres for each kg of body weight and halves about every 2 hours (Benowitz, Hukkanen and Jacob 2009). ' + weightLine +
@@ -550,7 +551,7 @@ function viewWhatIf(c) {
   const startNow = c.active ? Math.max(c.now, c.active.inTs + dur) : c.now;
   const lastOut = c.active ? startNow : last && last.outTs ? last.outTs : c.now;
   const gap = c.plan ? c.plan.targets.gap : 120;
-  const waitAt = Math.max(startNow + 30 * MIN, lastOut + gap * MIN);
+  const planNext = lastOut + gap * MIN, waitAt = planNext > startNow ? planNext : startNow + 30 * MIN;
   const extra = { none: null, now: { inTs: startNow, outTs: startNow + dur, mg: p.mg }, wait: { inTs: waitAt, outTs: waitAt + dur, mg: p.mg } };
   const usual = usualLevel(entries, settings, c.now);
   const target = c.plan ? (c.plan.mode === 'count' ? c.plan.targets.count : c.plan.targets.mg) : null;
@@ -573,11 +574,14 @@ function viewWhatIf(c) {
   const x = t => ((t - c.now) / (to - c.now) * W).toFixed(1), y = v => (H - Math.min(v, top) / top * H).toFixed(1);
   const path = pts => pts.map((q, i) => (i ? 'L' : 'M') + x(q[0]) + ' ' + y(q[1])).join(' ');
   const svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" style="display:block;width:100%;height:' + H + 'px" aria-hidden="true">' +
-    '<rect y="0" height="' + H + '" x="' + x(bed - 4 * HOUR) + '" width="' + (x(bed) - x(bed - 4 * HOUR)) + '" fill="rgba(120,140,255,0.12)"/>' +
     (usual ? '<line x1="0" x2="' + W + '" y1="' + y(usual) + '" y2="' + y(usual) + '" stroke="var(--muted)" stroke-dasharray="2 4" vector-effect="non-scaling-stroke"/>' : '') +
     '<path d="' + path(n.s) + '" fill="none" stroke="#5EE0B0" stroke-width="2" stroke-dasharray="4 4" opacity="0.7" vector-effect="non-scaling-stroke"/>' +
     (k === 'none' ? '' : '<path d="' + path(f.s) + '" fill="none" stroke="#F5A04A" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>') + '</svg>';
   const axis = timeAxis(c.now, to, c.now);
+  const tickStep = top <= 20 ? 10 : top <= 60 ? 20 : 50, yTicks = [];
+  for (let v = 0; v <= top; v += tickStep) yTicks.push('<span style="top:' + (100 - v / top * 100) + '%">' + v + '</span>');
+  const bedL = Math.max(0, (bed - 4 * HOUR - c.now) / (to - c.now) * 100), bedR = Math.min(100, (bed - c.now) / (to - c.now) * 100);
+  const bedBar = bedR > bedL ? '<div style="position:relative;height:4px;margin-top:6px"><span style="position:absolute;left:' + bedL + '%;width:' + (bedR - bedL) + '%;top:0;height:4px;border-radius:2px;background:#9AA6FF"></span></div>' : '';
 
   const amber = 'var(--warn)', green = 'var(--accent)', soft = 'var(--soft)';
   const brain = !f.e
@@ -595,7 +599,7 @@ function viewWhatIf(c) {
   const day = { tag: target !== null ? used + unit + ' of ' + target + unit : f.count + ' today', c: target !== null && used > target ? amber : green,
     text: f.count + ' pouch' + (f.count === 1 ? '' : 'es') + ' and ' + f.mg + ' mg today' + (target !== null ? ', against a plan of ' + target + unit + ' a day.' : '. Your plan starts after the baseline week.') + (f.e && pricePerPouch(p) ? ' This one costs about ' + fmtMoney(pricePerPouch(p)) + '.' : '') };
   const peak = { tag: fmtNg(f.peak) + ' ng/mL', c: usual && f.peak > usual * 1.15 ? amber : soft,
-    text: !usual ? 'Highest level for the rest of today.' : f.peak > usual * 1.15 ? 'Above your usual daytime level of ' + fmtNg(usual) + ' ng/mL.' : 'At or below your usual daytime level of ' + fmtNg(usual) + ' ng/mL.' };
+    text: !usual ? 'Highest level for the rest of today.' : (fmtNg(f.peak) === fmtNg(usual) ? 'About' : f.peak > usual ? 'Above' : 'Below') + ' your usual daytime level of ' + fmtNg(usual) + ' ng/mL.' };
   const rows = [
     ['Brain and mood', brain], ['Heart and blood vessels', heart], ['Sleep tonight', sleep],
     ['Appetite and gut', { tag: 'No change', c: soft, text: 'A pouch does not reliably lower hunger, and blood sugar does not change at these levels. Energy use rises 3 to 6% for a while: a few calories.' }],
@@ -606,15 +610,15 @@ function viewWhatIf(c) {
   // No more is best for sleep and the plan. If the craving is strong, waiting beats one
   // now for the gap, but a later pouch leaves more in you at bedtime: say both.
   const under = target !== null ? target - (c.plan.mode === 'strength' ? n.mg : n.count) : null;
-  const sugWhy = 'You go to bed at about ' + n.bed.toFixed(1) + ' ng/mL' + (under > 0 ? ', ' + under + (unit || '') + ' under your plan' : '') + '. If the craving is strong, waiting until ' + fmtTime(waitAt) + ' beats one now for the gap: you ride this one out first.' +
-    (F.wait.bed > F.now.bed + 0.1 ? ' The trade-off is sleep: a later pouch leaves about ' + F.wait.bed.toFixed(1) + ' ng/mL at bedtime, against ' + F.now.bed.toFixed(1) + ' for one now.' : '');
+  const sugWhy = 'You go to bed at about ' + n.bed.toFixed(1) + ' ng/mL' + (under > 0 ? ', and ' + under + (unit || (under === 1 ? ' pouch' : ' pouches')) + ' under your plan today' : '') + '. If the craving is strong, waiting until ' + fmtTime(waitAt) + ' keeps to your gap.' +
+    (F.wait.bed > F.now.bed + 0.05 ? ' It does not help sleep: a later pouch leaves about ' + F.wait.bed.toFixed(1) + ' ng/mL at bedtime, against ' + F.now.bed.toFixed(1) + ' for one now.' : '');
   return header('What if', fmtTime(c.now) + (last ? ' · last pouch in at ' + fmtTime(last.inTs) : '') + ' · about ' + fmtNg(levelNow(base, c.now, 'mid')) + ' ng/mL now', 'nicotine') +
     '<div class="segment" style="grid-template-columns:repeat(3,1fr)">' + opts + '</div>' +
-    '<div class="card">' + svg + axis + '<div class="small" style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px">' +
-    (k === 'none' ? '' : '<span>Solid: ' + labels[k].toLowerCase() + '</span>') + '<span>Dashed green: no more</span>' + (usual ? '<span>Dashed grey: your usual</span>' : '') + '<span>Blue: 4 h before bed</span></div></div>' +
+    '<div class="card"><div class="lvl-plot"><div class="lvl-y" style="height:120px">' + yTicks.join('') + '</div><div style="min-width:0">' + svg + bedBar + axis + '</div></div><div class="small" style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px">' +
+    (k === 'none' ? '' : '<span>Solid: ' + labels[k].toLowerCase() + '</span>') + '<span>Dashed: no more</span>' + (usual ? '<span>Dots: your usual, ' + fmtNg(usual) + ' ng/mL</span>' : '') + '<span>Blue bar: 4 h before bed</span></div></div>' +
     '<div class="card coach"><div class="label accent">Suggestion</div><div class="strong" style="font-size:16px;margin-top:6px;line-height:1.35">If you can, no more today.</div><div class="body" style="color:var(--soft);margin-top:6px">' + esc(sugWhy) + '</div></div>' +
     '<div class="label section" role="heading" aria-level="2">What changes · ' + esc(labels[k]) + '</div><div class="list">' + rows + '</div>' +
-    '<div class="small" style="padding:0 4px">Each choice is your usual pouch, ' + esc(p.name) + ', for ' + c.usualMin + ' minutes. Estimates from your log and peer-reviewed studies, mostly of smokers and snus users. Information, not medical advice.</div>';
+    '<div class="small">Each choice is your usual pouch, ' + esc(p.name) + ', for ' + c.usualMin + ' minutes. Estimates from your log and peer-reviewed studies, mostly of smokers and snus users. Information, not medical advice.</div>';
 }
 
 // ---- Learn ----
@@ -638,7 +642,7 @@ function viewLearn(c) {
         '<div class="small" style="margin-top:8px">' + esc(t.src) + '</div></div>' : '') + '</div>';
   }).join('');
   return header('Learn', 'What nicotine does, with your numbers', 'nicotine') + topics +
-    '<div class="small" style="padding:0 4px">Summaries of peer-reviewed studies. Most are of cigarettes or snus; pouches are named where they were studied. Information, not medical advice.</div>';
+    '<div class="small">Summaries of peer-reviewed studies. Most are of cigarettes or snus; pouches are named where they were studied. Information, not medical advice.</div>';
 }
 
 // ---- Score ----
@@ -663,7 +667,7 @@ function viewScore(c) {
   }
   const bands = [['0–33 Hold', 'Keep to the plan. No extra cuts today.', 'var(--warn)', 'Hold'], ['34–66 Steady', 'Follow the plan as set.', 'var(--soft)', 'Steady'], ['67–100 Ready', 'Room to go further today.', 'var(--accent)', 'Ready']];
   return header('Capacity', 'Estimate, formula still being tested', 'now') +
-    '<div style="display:flex;flex-direction:column;align-items:center;gap:8px"><div style="position:relative;width:180px;height:180px">' + ring(sc.value / 100, '#5EE0B0', 180, 2.6) +
+    '<div style="display:flex;flex-direction:column;align-items:center;gap:8px"><div style="position:relative;width:180px;height:180px">' + ring(sc.value / 100, '#5EE0B0', 180, 0.8) +
     '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="label">Capacity</div><div class="big" style="font-size:56px">' + sc.value + '</div><div style="font-size:14px;font-weight:700;color:var(--accent)">' + sc.band + '</div></div></div>' +
     '<div class="strong" style="text-align:center;line-height:1.45;max-width:300px">' + text + '</div></div>' +
     '<div class="grid3">' + bands.map(b => '<div class="card" style="padding:8px 10px;border-radius:12px' + (b[3] === sc.band ? ';border-color:var(--accent-line)' : '') + '"><div style="font-size:12px;font-weight:700;color:' + b[2] + '">' + b[0] + '</div><div class="small" style="font-size:12px;margin-top:2px">' + b[1] + '</div></div>').join('') + '</div>' +
@@ -700,7 +704,7 @@ function viewPlan(c) {
     '<div class="label section" role="heading" aria-level="2">This week</div><div class="list">' +
     (count ? row('Pouches a day', 'Baseline ' + p.B.avgCount.toFixed(1), String(t.count)) : row('Nicotine a day', 'Baseline ' + Math.round(p.B.avgMg) + ' mg', t.mg + ' mg')) +
     row('Gap between', 'At least, during the day', fmtMin(t.gap)) + row('First pouch', 'After waking (' + settings.wakeTime + ')', fmtMin(t.first) + '+') + '</div>' +
-    '<div style="padding:0 4px"><div class="body">' + (lastWeek ? (lastWeek.met ? 'Last week met its target, so the plan moved on.' : 'Last week went over its target, so this step is held.') : 'This is your first week.') + '</div>' +
+    '<div><div class="body">' + (lastWeek ? 'Last week averaged ' + (count ? lastWeek.stats.avgCount.toFixed(1) : Math.round(lastWeek.stats.avgMg) + ' mg') + ' a day against a target of ' + (count ? lastWeek.targets.count : lastWeek.targets.mg + ' mg') + (lastWeek.met ? ', so the plan moved on.' : ', so this step is held.') : 'This is your first week.') + '</div>' +
     (ui.planWhy ? '<div class="body" style="margin-top:8px">These targets step down from your baseline week to zero over ' + p.N + ' steps. Cutting down to a set quit date worked about as well as stopping at once in a review of 22 trials (Lindson 2019). The trials tested cutting down to a date, not cutting down with no end, so your plan has one. The gap and first-pouch targets are provisional.</div>' : '') +
     '<button class="linkish" data-act="planWhyToggle" aria-expanded="' + !!ui.planWhy + '">' + (ui.planWhy ? 'Less' : 'Why these targets') + '</button></div>' + nextTinCard(c) + reviewCard(c) +
     '<div class="label section" role="heading" aria-level="2">Plan settings</div>' + planOptions() +
@@ -712,7 +716,7 @@ function planOptions() {
   return '<div class="list"><div class="list-row"><div><div style="font-size:14px;font-weight:600">Length</div><div class="small">Steps to zero</div></div>' +
     pills([[6, 6], [8, 8], [10, 10], [12, 12]], 'planWeeks', 'w', settings.plan.weeks) + '</div>' +
     '<div class="list-row"><div><div style="font-size:14px;font-weight:600">Step down</div><div class="small">What gets smaller</div></div>' +
-    pills([['count', 'Count'], ['strength', 'Strength']], 'planMode', 'm', settings.plan.mode) + '</div></div>';
+    pills([['count', 'Pouches'], ['strength', 'Strength']], 'planMode', 'm', settings.plan.mode) + '</div></div>';
 }
 
 function nextTinCard(c) {
@@ -752,9 +756,10 @@ function viewHistory(c) {
     return header('History', '') + '<div class="card"><div class="ticks" style="height:100px;gap:10px">' + ghost + '</div><div class="strong" style="margin-top:14px">Your pouches show here, one tick each.</div><div class="body" style="margin-top:4px">The week fills in as you log.</div></div>';
   }
   const n = ui.range === 'week' ? 7 : 30;
-  const from = addDays(c.today, -(n - 1)), to = addDays(c.today, 1);
+  // Days before logging began are not days without pouches, so they are left out.
+  const firstDay = dayStart(entries[0].inTs);
+  const from = Math.max(addDays(c.today, -(n - 1)), firstDay), to = addDays(c.today, 1);
   const st = periodStats(entries, settings, from, to, c.now);
-  const prev = periodStats(entries, settings, addDays(from, -n), from, c.now);
   const mgMode = c.plan && c.plan.mode === 'strength';
   const vals = st.days.map(d => mgMode ? d.mg : d.count);
   // No plan line or amber on days before the plan began: nothing could be over a plan that did not exist.
@@ -773,7 +778,12 @@ function viewHistory(c) {
     const mark = tgts[i] !== null ? '<i class="daytarget" style="bottom:' + (tgts[i] * unit + TICK_GAP * (mgMode ? 0 : Math.max(0, tgts[i] - 1))).toFixed(1) + 'px"></i>' : '';
     return '<div class="daycol">' + ticks + mark + '</div>';
   };
-  const avg = mgMode ? st.avgMg : st.avgCount, pAvg = mgMode ? prev.avgMg : prev.avgCount;
+  // Averages use finished days, compared with the same number of days before them.
+  const done = st.days.filter(d => d.day < c.today);
+  const avgOf = list => list.reduce((s, d) => s + (mgMode ? d.mg : d.count), 0) / list.length;
+  const avg = avgOf(done.length ? done : st.days);
+  const prevFrom = addDays(from, -done.length);
+  const pAvg = done.length && prevFrom >= firstDay ? avgOf(periodStats(entries, settings, prevFrom, from, c.now).days) : null;
   const change = pAvg ? Math.round((avg / pAvg - 1) * 100) : null;
   const freeHours = mean(st.days.filter(d => d.day < c.today).map(d => hoursBelow(levelSeries(entries, d.day, addDays(d.day, 1), c.now, settings), LOW_NGML)));
   const stat = (l, v, s) => '<div class="card" style="padding:12px 14px"><div class="label">' + l + '</div><div class="num" style="font-size:20px;margin-top:4px">' + v + '</div><div class="small">' + s + '</div></div>';
@@ -786,8 +796,8 @@ function viewHistory(c) {
   });
   return header('History', '') +
     '<div class="segment" style="grid-template-columns:1fr 1fr"><button class="' + (n === 7 ? 'on' : '') + '" aria-pressed="' + !!(n === 7) + '" data-act="range" data-r="week">Week</button><button class="' + (n === 30 ? 'on' : '') + '" aria-pressed="' + !!(n === 30) + '" data-act="range" data-r="month">Month</button></div>' +
-    '<div class="card"><div class="row" style="align-items:flex-start"><div><div class="label">Average a day</div><div class="row" style="justify-content:flex-start;align-items:baseline;gap:6px;margin-top:4px"><div class="num" style="font-size:44px">' + (mgMode ? Math.round(avg) : avg.toFixed(1)) + '</div><div class="body">' + (mgMode ? 'mg' : 'pouches') + '</div></div><div class="small">' + st.total + ' pouches in total' + (pricesKnown(settings) ? ' · ' + fmtMoney(st.avgSpend * n) + ' this ' + ui.range : '') + '</div></div>' +
-    (change !== null ? '<div style="padding:6px 10px;border-radius:999px;font-size:12px;font-weight:700;background:' + (change <= 0 ? 'var(--accent-dim);color:var(--accent)' : 'rgba(245,160,74,0.12);color:var(--warn)') + '">' + (change <= 0 ? '−' : '+') + Math.abs(change) + '% vs previous ' + ui.range + '</div>' : '') + '</div>' +
+    '<div class="card"><div class="row" style="align-items:flex-start"><div><div class="label">' + (done.length ? 'Average a full day' : 'Today so far') + '</div><div class="row" style="justify-content:flex-start;align-items:baseline;gap:6px;margin-top:4px"><div class="num" style="font-size:44px">' + (mgMode ? Math.round(avg) : avg.toFixed(1)) + '</div><div class="body">' + (mgMode ? 'mg' : 'pouches') + '</div></div><div class="small">' + st.total + ' pouches in total' + (pricesKnown(settings) ? ' · ' + fmtMoney(st.avgSpend * st.days.length) + ' this ' + ui.range : '') + '</div></div>' +
+    (change !== null ? '<div style="padding:6px 10px;border-radius:999px;white-space:nowrap;flex:none;font-size:12px;font-weight:700;background:' + (change <= 0 ? 'var(--accent-dim);color:var(--accent)' : 'rgba(245,160,74,0.12);color:var(--warn)') + '">' + (change <= 0 ? '−' : '+') + Math.abs(change) + '% vs previous ' + done.length + ' days</div>' : '') + '</div>' +
     '<div class="ticks" style="height:' + CHART_H + 'px;margin-top:16px;gap:' + (n === 7 ? 10 : 3) + 'px">' + st.days.map(dayCol).join('') + '</div>' +
     '<div class="axis"><span>' + fmtDay(from) + '</span><span>Today</span></div>' +
     '<div class="small" style="margin-top:6px">One tick per pouch' + (mgMode ? ', sized by mg' : '') + (tgts.some(x => x !== null) ? '. The line marks the plan.' : '.') + '</div></div>' +
@@ -810,7 +820,7 @@ function viewProfile(c) {
   const t = c.plan ? c.plan.targets : null;
   return header('Profile', first ? 'Tracking since ' + first : '', 'now') +
     '<div class="label section" role="heading" aria-level="2">Your plan</div>' +
-    (c.plan ? '<a class="card" href="#plan"><div class="row"><div class="strong">Week ' + c.plan.week + ' · step ' + c.plan.level + ' of ' + c.plan.N + ' · ' + (c.plan.mode === 'count' ? 'step down count' : 'step down strength') + '</div>' + ICON_NEXT + '</div>' +
+    (c.plan ? '<a class="card" href="#plan"><div class="row"><div class="strong">Week ' + c.plan.week + ' · step ' + c.plan.level + ' of ' + c.plan.N + ' · ' + (c.plan.mode === 'count' ? 'fewer pouches' : 'lower strength') + '</div>' + ICON_NEXT + '</div>' +
       '<div class="small" style="margin-top:4px">This week: ' + (c.plan.mode === 'count' ? t.count + ' pouches' : t.mg + ' mg') + ' a day, gaps of ' + fmtMin(t.gap) + '. Zero by ' + fmtDay(c.plan.zeroBy) + '.</div></a>'
       : '<a class="card" href="#plan"><div class="strong">' + (c.base.complete ? 'Baseline ready. Start your plan.' : 'Baseline day ' + c.base.day + ' of 7') + '</div></a>') +
     '<div class="label section" role="heading" aria-level="2">You</div><div class="list"><div class="list-row"><div><div style="font-size:14px;font-weight:600">Usual pouch</div></div>' +
@@ -889,7 +899,7 @@ function overlayEdit(c) {
     '<div class="field"><div class="label">Out</div><input type="datetime-local" aria-label="Out time" value="' + (o.outTs ? toLocalInput(o.outTs) : '') + '" data-bind="outTs"></div>' + (o.outTs ? nudges('outTs') : '') +
     '<div class="row body"><span>In for</span><span style="color:var(--text)">' + (dur === null ? 'still in' : dur < 0 ? 'out is before in' : fmtMin(dur)) + '</span></div>' +
     '<div class="label">Why (optional)</div>' + tagChoices(o.tag) +
-    '<div class="row"><button class="btn danger" data-act="deleteEntry">' + (o.confirmDelete ? 'Tap again to delete' : 'Delete') + '</button><button class="btn primary flex" data-act="saveEdit"' + (dur !== null && dur < 0 ? ' disabled' : '') + '>Save changes</button></div></div>';
+    '<div class="row"><button class="btn danger" data-act="deleteEntry">' + (o.confirmDelete ? 'Tap again' : 'Delete') + '</button><button class="btn primary flex" data-act="saveEdit"' + (dur !== null && dur < 0 ? ' disabled' : '') + '>Save changes</button></div></div>';
 }
 
 function overlayCraving() {
@@ -906,7 +916,7 @@ function overlayCraving() {
   const C = 2 * Math.PI * 15;
   return '<div class="sheet"><div class="grab"></div><div class="row"><div><div class="label accent">Craving logged · ' + fmtTime(o.ts) + '</div><button class="linkish" data-act="cravRemove">Remove it</button></div>' + closeBtn() + '</div>' +
     '<div style="display:flex;justify-content:center"><div style="position:relative;width:180px;height:180px">' +
-    '<svg width="180" height="180" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--raised)" stroke-width="2.4"/><circle id="cravRing" cx="18" cy="18" r="15" fill="none" stroke="#5EE0B0" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="' + (o.left / 300 * C).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 18 18)"/></svg>' +
+    '<svg width="180" height="180" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--raised)" stroke-width="0.8"/><circle id="cravRing" cx="18" cy="18" r="15" fill="none" stroke="#5EE0B0" stroke-width="0.8" stroke-linecap="round" stroke-dasharray="' + (o.left / 300 * C).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 18 18)"/></svg>' +
     '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="big" id="cravClock" role="timer">' + Math.floor(o.left / 60) + ':' + String(o.left % 60).padStart(2, '0') + '</div><div class="small">' + (o.left === 0 ? 'time is up' : 'give it 5 minutes') + '</div></div></div></div>' +
     '<div class="strong" style="font-size:16px;text-align:center;line-height:1.35">' + (o.left === 0 ? 'How is it now?' : 'A craving rises, peaks and fades.') + '</div>' +
     '<div class="body" style="text-align:center">Drink some water, step outside, or change what you are doing. A craving has no fixed length; waiting gives it room to pass. Over the months, urges come less often and less strongly (Ussher 2013).</div>' +
@@ -970,7 +980,7 @@ function overlayProduct() {
   const f = (label, key, type, extra) => '<div class="field"><div class="label">' + label + '</div><input type="' + type + '" aria-label="' + esc(label) + '" value="' + esc(o[key] === null || o[key] === undefined ? '' : o[key]) + '" data-bind="' + key + '" ' + (extra || '') + '></div>';
   return '<div class="panel"><div class="row"><div class="h1" role="heading" aria-level="1" style="font-size:20px">' + (o.id ? 'Edit product' : 'Add a product') + '</div>' + closeBtn() + '</div>' +
     f('Name', 'name', 'text', 'placeholder="e.g. Zyn Cool Mint"') + f('Strength (mg)', 'mg', 'number', 'min="0" step="0.5"') +
-    f('Pouches per tin', 'perTin', 'number', 'min="1"') + f('Price per tin (£)', 'price', 'number', 'min="0" step="0.01"') +
+    f('Pouches per tin', 'perTin', 'number', 'min="1"') + f('Price per tin (£)', 'price', 'number', 'min="0" step="0.01" placeholder="5.50"') +
     f('Left in current tin', 'left', 'number', 'min="0" placeholder="not tracked"') +
     '<div class="row">' + (o.id && settings.products.length > 1 ? '<button class="btn danger" data-act="deleteProduct">' + (o.confirmDelete ? 'Tap again' : 'Delete') + '</button>' : '') +
     '<button class="btn primary flex" data-act="saveProduct">Save</button></div></div>';
@@ -1180,7 +1190,7 @@ const actions = {
   toggleCheckins() { settings.checkins = !settings.checkins; persist(); render(); },
   startPlan() { settings.plan.startTs = dayStart(Date.now()); persist(); location.hash = '#plan'; render(); },
   restartPlan() { open('planChange', { change: { startTs: dayStart(Date.now()) }, title: 'Restart the plan from today?', note: 'Your baseline becomes the last 7 days, and the steps start again from there.' }); },
-  planMode(t) { askPlanChange({ mode: t.dataset.m }, 'Step down ' + t.dataset.m + ' instead?'); },
+  planMode(t) { askPlanChange({ mode: t.dataset.m }, t.dataset.m === 'count' ? 'Step down the number of pouches instead?' : 'Step down strength instead?'); },
   planWeeks(t) { askPlanChange({ weeks: Number(t.dataset.w) }, 'Change the plan to ' + t.dataset.w + ' steps?'); },
   planConfirm() {
     const snap = snapshot();

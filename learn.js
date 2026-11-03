@@ -71,7 +71,7 @@ const LEARN = [
     yours: c => {
       const bed = bedtimeTs(c), last = [...c.todayStats.list].reverse().find(e => e.outTs);
       const ng = levelSeries(projected(c), bed - 10 * MIN, bed, c.now, settings).at(-1)[1];
-      return 'Your bedtime is ' + settings.bedTime + '. If you take no more today, your estimate then is about ' + fmtNg(ng) + ' ng/mL.' +
+      return 'Your bedtime is ' + settings.bedTime + '. If you take no more today, your estimate then is about ' + ng.toFixed(1) + ' ng/mL.' +
         (last && last.outTs > bed - 4 * HOUR ? ' Your last pouch came out within 4 hours of it.' : '');
     },
     points: [

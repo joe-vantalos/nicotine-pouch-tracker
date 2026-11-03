@@ -344,14 +344,15 @@ function coachTip(ctx) {
   const saving = price ? ', and ' + fmtMoney(price) + ' not spent' : '';
   if (active) {
     const usual = usualMinutes(entries);
-    const outAt = active.inTs + usual * MIN;
+    const under = Math.max(2, Math.round(usual * 0.1));
+    const outAt = active.inTs + (usual - under) * MIN;
     if (now < outAt) {
-      return { title: 'Take it out at ' + fmtTime(outAt) + '.',
-        why: 'That is your usual ' + usual + ' minutes.',
+      return { title: 'Try taking it out by ' + fmtTime(outAt) + '.',
+        why: 'That is ' + under + ' minutes under your usual ' + usual + '.',
         benefit: 'A shorter time in means less nicotine from this pouch.' };
     }
     return { title: 'Take it out now.',
-      why: 'It has been in longer than your usual ' + usual + ' minutes.',
+      why: 'Your usual is ' + usual + ' minutes.',
       benefit: 'A shorter time in means less nicotine from this pouch.' };
   }
   const count = plan.mode === 'count';
