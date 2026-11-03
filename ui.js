@@ -17,7 +17,7 @@ const $toast = document.getElementById('toast');
 const $tabs = document.getElementById('tabs');
 const $importFile = document.getElementById('importFile');
 
-const APP_VERSION = '2.0.0-rc.1';
+const APP_VERSION = '2.0.0-rc.2';
 const TAGS = ['Work', 'After food', 'Drinking', 'Stress', 'Boredom', 'Habit'];
 const ICON_BACK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
 const ICON_CLOSE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>';

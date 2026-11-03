@@ -3,16 +3,16 @@
 // - The page itself: fetched fresh when online (waiting at most 2 seconds), so a
 //   new release shows straight away; the stored copy is used offline.
 // - Scripts, styles, icons, font: stored copy first. Their file names carry a
-//   version (ui.js?v=15), so a release that changes a file must bump its ?v=.
-const CACHE = 'pouch-tracker-v14';
+//   version (ui.js?v=16), so a release that changes a file must bump its ?v=.
+const CACHE = 'pouch-tracker-v15';
 const PAGE = './';
 const SHELL = [
   PAGE,
-  'styles.css?v=17',
+  'styles.css?v=18',
   'store.js?v=8',
-  'model.js?v=16',
-  'learn.js?v=9',
-  'ui.js?v=27',
+  'model.js?v=17',
+  'learn.js?v=10',
+  'ui.js?v=28',
   'manifest.webmanifest?v=3',
   'icons/logo.svg?v=3',
   'icons/trail-favicon-32.png',
@@ -34,7 +34,7 @@ self.addEventListener('install', e => {
     .then(() => self.skipWaiting()));
 });
 
-// Removes old caches, and files from older releases (ui.js?v=11 once v=5 ships).
+// Removes old caches, and files from older releases (ui.js?v=12 once v=5 ships).
 self.addEventListener('activate', e => {
   const keep = new Set(SHELL.map(u => new URL(u, location).href));
   e.waitUntil(caches.keys()
