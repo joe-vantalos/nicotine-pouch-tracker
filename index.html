@@ -9,9 +9,15 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icons/trail-apple-touch-180.png">
 <link rel="manifest" href="manifest.webmanifest?v=3">
 <meta name="theme-color" content="#0B0C0E">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3)" href="icons/launch-1125x2436.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="icons/launch-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3)" href="icons/launch-1179x2556.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)" href="icons/launch-1290x2796.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=10">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=12">
 </head>
 <body>
 
@@ -19,9 +25,11 @@
 
 <nav id="tabs" aria-label="Main">
   <div class="inner">
+    <div class="pillnav">
     <a href="#now" data-tab="now"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Now</a>
     <a href="#plan" data-tab="plan"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10"/><path d="M4 12h7"/><path d="M4 18h4"/><path d="M17 8l3 3-3 3"/></svg>Plan</a>
     <a href="#history" data-tab="history"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 20V11"/><path d="M12 20V5"/><path d="M19 20v-6"/></svg>History</a>
+    </div>
     <button class="fab" data-act="openLog" aria-label="Log a pouch"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
   </div>
 </nav>
@@ -31,8 +39,8 @@
 <input type="file" id="importFile" accept="application/json,.json" style="display:none">
 
 <script src="store.js?v=8"></script>
-<script src="model.js?v=9"></script>
-<script src="learn.js?v=2"></script>
-<script src="ui.js?v=20"></script>
+<script src="model.js?v=11"></script>
+<script src="learn.js?v=4"></script>
+<script src="ui.js?v=22"></script>
 </body>
 </html>
