@@ -96,8 +96,9 @@ function baselineInfo(entries, settings, now) {
   if (!entries.length) return { complete: false, day: 1 };
   const today = dayStart(now);
   if (settings.plan.startTs) {
-    const end = dayStart(settings.plan.startTs);
-    return { complete: true, start: addDays(end, -7), end };
+    // A restart keeps the original baseline week, so a bad week cannot make the plan easier.
+    const start = settings.plan.baseFromTs || addDays(dayStart(settings.plan.startTs), -7);
+    return { complete: true, start, end: addDays(start, 7) };
   }
   const daysLogged = Math.round((today - dayStart(entries[0].inTs)) / DAY);
   if (daysLogged < 7) return { complete: false, day: daysLogged + 1, start: dayStart(entries[0].inTs) };
@@ -125,14 +126,23 @@ function planState(entries, settings, now) {
   const weeksDone = Math.max(0, Math.floor((dayStart(now) - start) / (7 * DAY)));
   let level = 1;
   const history = [];
+  // Weeks finished before the plan last changed keep their step, target and result.
+  const locked = settings.plan.locked || [];
   for (let k = 0; k < weeksDone; k++) {
     const ws = addDays(start, 7 * k);
     const st = periodStats(entries, settings, ws, addDays(ws, 7), now);
+    if (locked[k]) {
+      history.push({ start: ws, level: locked[k].level, stats: st, targets: locked[k].targets, met: locked[k].met });
+      level = locked[k].level + (locked[k].met ? 1 : 0);
+      continue;
+    }
+    level = Math.min(level, N);
     const t = targetsFor(B, level, N);
     const met = mode === 'count' ? st.avgCount <= t.count * 1.1 + 0.01 : st.avgMg <= t.mg * 1.1 + 0.01;
     history.push({ start: ws, level, stats: st, targets: t, met });
     if (met && level < N) level++;
   }
+  level = Math.min(level, N);
   const weekStart = addDays(start, 7 * weeksDone);
   return {
     B, N, mode, level, start, weekStart,
@@ -153,7 +163,7 @@ function targetOn(plan, day) {
 function onTarget(plan, stats) {
   const t = targetOn(plan, stats.day);
   if (!t) return null;
-  return plan.mode === 'count' ? stats.count <= t.count : stats.mg <= t.mg;
+  return (t.mode || plan.mode) === 'count' ? stats.count <= t.count : stats.mg <= t.mg;
 }
 
 // ---- Blood nicotine estimate ----

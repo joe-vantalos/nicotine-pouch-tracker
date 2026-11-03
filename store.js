@@ -93,7 +93,9 @@ function withDefaults(s, entries) {
     plan: {
       mode: plan.mode === 'strength' ? 'strength' : 'count',
       weeks: [6, 8, 10, 12].includes(plan.weeks) ? plan.weeks : 8,
-      startTs: typeof plan.startTs === 'number' ? plan.startTs : null
+      startTs: typeof plan.startTs === 'number' ? plan.startTs : null,
+      ...(typeof plan.baseFromTs === 'number' ? { baseFromTs: plan.baseFromTs } : {}),
+      ...(Array.isArray(plan.locked) && plan.locked.length ? { locked: plan.locked } : {})
     },
     checkins: s.checkins !== false,
     confirmations: Array.isArray(s.confirmations) ? s.confirmations : [],

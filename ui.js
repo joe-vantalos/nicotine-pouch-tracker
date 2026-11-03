@@ -17,7 +17,7 @@ const $toast = document.getElementById('toast');
 const $tabs = document.getElementById('tabs');
 const $importFile = document.getElementById('importFile');
 
-const APP_VERSION = '2.0.0-rc.5';
+const APP_VERSION = '2.0.0-rc.6';
 const TAGS = ['Work', 'After food', 'Drinking', 'Stress', 'Boredom', 'Habit'];
 const ICON_BACK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
 const ICON_CLOSE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>';
@@ -124,7 +124,7 @@ function viewNow(c) {
   if (!entries.length) return viewFirstRun(c);
   if (c.after) return viewAftercare(c);
   const sub = c.plan ? 'Plan week ' + c.plan.week : c.base.complete ? 'Baseline ready' : 'Baseline day ' + c.base.day + ' of 7';
-  return headerNow(fmtDay(c.now) + ' · ' + fmtTime(c.now), sub) + pouchCard(c) + doseNote(c) + backupCard(c) + (c.plan ? '' : baselineCard(c)) + weekStrip(c) +
+  return headerNow(fmtDay(c.now) + ' · ' + fmtTime(c.now), sub) + pouchCard(c) + doseNote(c) + backupCard(c) + (c.plan ? '' : baselineCard(c)) + weekStrip(c) + longestLine(c) +
     (c.plan ? planCard(c) : '') +
     '<div class="row section"><div class="label">Today\'s log</div><div class="small">' +
     (c.todayStats.gaps.length ? 'Longest gap ' + fmtMin(Math.max(...c.todayStats.gaps)) : '') +
@@ -172,9 +172,11 @@ function tailData(c) {
 
 function tailDial(c, opt) {
   const { size, mid, inner, rim, perNg, maxW, reach } = TAIL, d = tailData(c);
-  const width = v => clamp(v * perNg, 1.5, maxW);
   // On What if: the level with one more pouch, whose extra shows in white beyond the mint.
   const over = opt.adds ? levelSeries(projected(c).concat([opt.adds]), d.head, d.head + 36 * HOUR, c.now, settings) : null;
+  // One scale for everyday levels, so tails compare from day to day. It only narrows for a level too wide to fit.
+  const top = Math.max(...d.series.concat(over || []).filter(p => p[0] <= d.head + reach).map(p => p[1]), 1);
+  const scale = Math.min(perNg, maxW / top), width = v => Math.max(v * scale, 1.5);
   const key = (opt.tag || '') + (opt.empty ? 'e' : c.after ? 'a' : c.active ? 'i' + c.active.inTs : 'o' + (entries.at(-1) || {}).outTs);
   const animate = ui.tailKey !== key;
   ui.tailKey = key;
@@ -219,6 +221,8 @@ function tailDial(c, opt) {
     const from = tailAngle(opt.rim.from), to = from + Math.min((opt.rim.to - opt.rim.from) / (12 * HOUR), 0.99) * 2 * Math.PI, at = from + clamp((c.now - opt.rim.from) / (12 * HOUR), 0, 0.99) * 2 * Math.PI;
     line = '<path class="dial-rim" d="' + tailArc(rim, from, to) + '"/>' + '<path class="dial-rim on" style="stroke:' + opt.rim.colour + '" d="' + tailArc(rim, from, Math.max(from + 0.01, opt.rim.past ? at : Math.min(at, to))) + '"/>';
   }
+  // Aftercare: the rim fills over the first 3 months, so the dial moves with the days.
+  if (opt.fill !== undefined) line = '<path class="dial-rim" d="' + tailArc(rim, 0, 2 * Math.PI) + '"/><path class="dial-rim on" style="stroke:var(--mint-hot)" d="' + tailArc(rim, 0, Math.max(0.02, opt.fill * 2 * Math.PI)) + '"/>';
   const hand = !showTail || c.active ? '' : '<path class="dial-now" d="M' + tailPoint(inner - 5, tailAngle(c.now)) + 'L' + tailPoint(inner + maxW + 1, tailAngle(c.now)) + '"/>';
   return '<div class="dial' + (opt.compact ? ' compact' : '') + '">' + glow + '<svg class="dial-face' + (animate ? ' draw' : '') + '" viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="' + esc(opt.label || 'The nicotine in you, leaving') + '">' + ticks + line + tail + hand + '</svg>' +
     '<div class="dial-center">' + opt.center + '</div>' + (opt.corners && showTail ? tailCorners(over ? tailCrossings(over, c.now) : d) : '') + '</div>';
@@ -298,7 +302,7 @@ function pouchCard(c) {
     return '<div class="hero">' + tailLink(c, dial) +
       coachLine(c) +
       '<div class="row" style="margin-top:12px"><button class="btn primary flex" data-act="takeOut"' + (dataLoaded ? '' : ' disabled') + '>Take out</button>' +
-      '<button class="btn outline" data-act="openEdit" data-in="' + c.active.inTs + '">Edit</button></div>' + longestLine(c) + '</div>';
+      '<button class="btn outline" data-act="openEdit" data-in="' + c.active.inTs + '">Edit</button></div></div>';
   }
   const last = [...entries].reverse().find(e => e.outTs);
   const since = last ? fmtMin((c.now - last.outTs) / MIN) : '–';
@@ -313,7 +317,7 @@ function pouchCard(c) {
   const center = '<div class="label dial-state">No pouch in</div><div class="hero-num">' + since + '</div><div class="small">since the last one</div>' + level;
   return '<div class="hero">' + tailLink(c, tailDial(c, { center, corners: true, label, rim })) +
     coachLine(c) +
-    logButtons(c) + '<button class="btn outline accent-line craving-btn" data-act="openCraving">I\'m craving</button>' + longestLine(c) + '</div>';
+    logButtons(c) + '<button class="btn outline accent-line craving-btn" data-act="openCraving">I\'m craving</button></div>';
 }
 
 function baselineCard(c) {
@@ -389,7 +393,7 @@ function longestLine(c) {
   const g = longestGap(entries);
   if (g < DAY) return '';
   const d = Math.floor(g / DAY);
-  return '<div class="small" style="margin-top:10px">Longest without a pouch: ' + d + ' day' + (d === 1 ? '' : 's') + '.</div>';
+  return '<div class="small" style="text-align:center;margin-top:-6px">Longest without a pouch: ' + d + ' day' + (d === 1 ? '' : 's') + '.</div>';
 }
 
 function logList(list, c) {
@@ -431,8 +435,8 @@ function viewAftercare(c) {
   const stat = (l, v, s) => '<div class="card" style="padding:12px 14px"><div class="label">' + l + '</div><div class="num" style="margin-top:4px">' + v + '</div><div class="small">' + s + '</div></div>';
   const marker = settings.confirmations.find(x => x.fromTs === a.lastOut && !x.approx);
   const center = '<div class="label dial-state" style="color:var(--mint-hot)">Nicotine-free</div><div class="hero-num">Day ' + a.day + '</div><div class="small">since your last pouch</div>';
-  return headerNow(fmtDay(c.now) + ' · ' + fmtTime(c.now), 'Aftercare') + '<div class="hero">' + tailDial(c, { center, label: 'The nicotine has run out: only a thin ring is left' }) +
-    '<div class="dial-words" style="justify-content:center;text-align:center"><span>Last pouch ' + esc(fmtDay(a.lastOut)) + ', ' + fmtTime(a.lastOut) + '.' + (marker ? ' You confirmed it on ' + esc(fmtDay(marker.at)) + '.' : '') + '</span></div></div>' +
+  return headerNow(fmtDay(c.now) + ' · ' + fmtTime(c.now), 'Aftercare') + '<div class="hero">' + tailDial(c, { center, fill: Math.min(1, a.sinceMs / (90 * DAY)), label: 'The nicotine has run out: only a thin ring is left. The rim fills over your first 3 months' }) +
+    '<div class="dial-words" style="justify-content:center;text-align:center"><span>Last pouch ' + esc(fmtDay(a.lastOut)) + ', ' + fmtTime(a.lastOut) + '.' + (marker ? ' You confirmed it on ' + esc(fmtDay(marker.at)) + '.' : '') + ' The outer ring fills over your first 3 months.</span></div></div>' +
     '<button class="btn accent full" data-act="openCraving">I\'m craving</button>' +
     '<div class="grid2">' +
     stat('Not spent', pricesKnown(settings) ? fmtMoney(a.notSpent) : '–', pricesKnown(settings) ? 'At your previous rate' : 'Add tin prices in Profile') +
@@ -600,16 +604,19 @@ function bodySystems(c, cur, base) {
   ];
 }
 
-// The same tail as Now, led by the level itself, then when half of it will have gone.
-function bodyDial(c) {
-  const d = tailData(c), clear = d.cur < 0.5 && !c.active;
-  const center = '<div class="label dial-state">' + (clear ? 'In your blood' : d.rising ? 'Rising' : 'Falling') + '</div><div class="hero-num">' + (clear ? '0' : fmtNg(d.cur)) + '</div><div class="small">ng/mL, estimate</div>' +
-    (clear ? '' : '<div class="dial-level">' + Math.round(receptorShare(d.cur) * 100) + '% receptors filled</div>');
+// The level itself, the receptors it fills and the two times, so the chart starts on the first
+// screen. The tile says when half of it will have gone, and leads to What if.
+function bodyHead(c) {
+  const d = tailData(c), clear = d.cur < 0.5 && !c.active, share = clear ? 0 : Math.round(receptorShare(d.cur) * 100);
   const half = d.series.slice(d.peak).find(p => p[0] > c.now && p[1] <= d.cur / 2);
   const title = clear ? 'Close to none in your blood.' : half ? 'Half of this gone by about ' + fmtTime(half[0]) + '.' : 'It halves about every 2 hours.';
   const note = clear ? (entries.length ? 'A pouch now would start it again.' : 'Nothing logged yet.') : c.active ? 'After this pouch, if you take no more.' : 'If you take no more. It halves about every 2 hours.';
-  return tailDial(c, { center, corners: true, compact: true, label: 'The nicotine in you, leaving' }) +
-    '<div class="dial-words"><span>' + esc(tailWords(c)) + '</span></div>' +
+  const time = (label, ts) => ts ? '<div><div class="small">' + label + '</div><div class="num">' + fmtTime(ts) + '</div></div>' : '';
+  return '<div class="card"><div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><div class="label">' + (clear ? 'In your blood' : d.rising ? 'Rising' : 'Falling') + '</div>' +
+    '<div class="row" style="justify-content:flex-start;align-items:baseline;gap:6px;margin-top:4px"><div class="big">' + (clear ? '0' : fmtNg(d.cur)) + '</div><div class="body">ng/mL, estimate</div></div>' +
+    (clear ? '' : '<div class="row" style="margin-top:12px;align-items:flex-start;justify-content:flex-start;gap:20px">' + time('Below ' + LOW_NGML + ' ng/mL', d.lowTs) + time('Close to none', d.clearTs) + '</div>') + '</div>' +
+    (clear ? '' : '<div style="flex:none;text-align:center"><div style="position:relative;width:64px;height:64px;margin:0 auto" role="img" aria-label="About ' + share + '% of your main nicotine receptors filled">' + ring(share / 100, 'var(--mint-hot)', 64, 2.4) + '<div class="daynum" style="font-size:14px">' + share + '%</div></div><div class="small" style="margin-top:4px">receptors<br>filled</div></div>') + '</div>' +
+    '<div class="small" style="margin-top:8px">' + esc(tailWords(c)) + '</div></div>' +
     '<div class="coach-tile"><a class="coach-main" href="#whatif"><span class="coach-title">' + esc(title) + '</span><span class="coach-benefit">' + esc(note) + '</span><span class="coach-why">What if' + chevron(false) + '</span></a></div>';
 }
 
@@ -625,27 +632,27 @@ function viewNicotine(c) {
   const cur = levelNow(base, c.now, 'mid');
   const systems = bodySystems(c, cur, base).map(s => {
     const open = ui.bodyOpen === s.id;
-    return '<div class="card" style="padding:0"><button class="list-row" style="border:0;width:100%;display:flex;gap:12px;align-items:flex-start;text-align:left;padding:12px 14px" data-act="bodySys" data-id="' + s.id + '" aria-expanded="' + open + '">' +
+    return '<div><button class="list-row" style="width:100%;display:flex;gap:12px;align-items:flex-start;text-align:left;padding:12px 14px" data-act="bodySys" data-id="' + s.id + '" aria-expanded="' + open + '">' +
       '<span style="width:10px;height:10px;border-radius:5px;margin-top:5px;flex:none;background:' + s.dot + '"></span>' +
       '<span style="flex:1;display:flex;flex-direction:column;gap:3px"><span style="font-size:14px;font-weight:700">' + s.name + '</span>' +
-      '<span class="body" style="color:var(--soft)">' + esc(s.now) + '</span>' +
       '<span style="font-size:12px;font-weight:600;color:' + s.nextColor + '">' + esc(s.next) + '</span></span>' +
       chevron(open) + '</button>' +
       (open ? '<div style="padding:0 14px 14px 36px;display:flex;flex-direction:column;gap:10px">' +
+        '<div class="body" style="color:var(--soft)">' + esc(s.now) + '</div>' +
         '<div><div class="label">Why</div><div class="body" style="color:var(--soft);margin-top:2px">' + esc(s.why) + '</div></div>' +
         '<div><div class="label">What you might notice</div><div class="body" style="color:var(--soft);margin-top:2px">' + esc(s.notice) + '</div></div>' +
         '<div class="small">' + esc(s.src) + '</div></div>' : '') + '</div>';
   }).join('');
   const weightLine = settings.weightKg ? 'It uses your weight, ' + settings.weightKg + ' kg. ' : 'It uses ' + DEFAULT_WEIGHT_KG + ' kg until you set your weight in Profile. ';
   return header('Your body, now and next', fmtDay(c.now) + ' · estimate', 'now') +
-    bodyDial(c) +
+    bodyHead(c) +
     '<div class="card">' + levelChart(c) + '</div>' +
-    '<div class="label section" role="heading" aria-level="2">Your body</div>' + systems +
-    '<div class="card dashed"><div class="strong" style="font-size:14px">How this is worked out</div><div class="small" style="margin-top:6px">' +
+    '<div class="label section" role="heading" aria-level="2">Your body</div><div class="list">' + systems + '</div>' +
+    '<div class="card dashed"><button class="linkish" data-act="howToggle" aria-expanded="' + !!ui.howOpen + '">' + (ui.howOpen ? 'Hide how this is worked out' : 'How this is worked out') + '</button>' + (ui.howOpen ? '<div class="small">' +
     'Each pouch releases nicotine at the rate measured in studies of similar pouches: ZYN 6 mg (Lunell 2020) and Velo 11 mg (Azzopardi 2026). Pouches of 10 mg and over use the 11 mg rate. ' +
     'Nearly all released nicotine enters the blood through the mouth. It spreads through about 2.6 litres for each kg of body weight and halves about every 2 hours (Benowitz, Hukkanen and Jacob 2009). ' + weightLine +
     'Your usual is your average between 08:00 and 22:00 over the last 7 days with a pouch. For comparison, nicotine gum users sit at about 5 to 15 ng/mL and daily smokers at about 10 to 50 (Benowitz 2009). ' +
-    'The studies measured one pouch at a time, mostly after a night without, so your level may differ by half or double. Information, not medical advice. <a href="#learn" style="color:var(--accent);font-weight:600">Learn more</a></div></div>';
+    'The studies measured one pouch at a time, mostly after a night without, so your level may differ by half or double. Information, not medical advice. <a href="#learn" style="color:var(--accent);font-weight:600">Learn more</a></div>' : '') + '</div>';
 }
 
 // ---- What if ----
@@ -829,14 +836,14 @@ function viewPlan(c) {
   for (let l = 1; l <= p.N; l++) vals.push(count ? targetsFor(p.B, l, p.N).count : targetsFor(p.B, l, p.N).mg);
   const lastWeek = p.history[p.history.length - 1], target = count ? t.count : t.mg;
   const unit = count ? (target === 1 ? 'pouch' : 'pouches') : 'mg';
-  const center = '<div class="label dial-state">This week</div><div class="hero-num">' + target + '</div><div class="small">' + unit + ' a day</div><div class="dial-level">Step ' + p.level + ' of ' + p.N + '</div>';
+  const center = '<div class="label dial-state">This week</div><div class="hero-num">' + target + '</div><div class="small">' + unit + ' a day</div><div class="dial-level">Step ' + p.level + ' of ' + p.N + (p.history.some(h => h.level === p.level) ? ', held' : '') + '</div>';
   const dial = planDial(vals, p.level, center, {
     label: 'Your plan: ' + p.N + ' steps from ' + vals[0] + ' a day to zero. This week is step ' + p.level + ', ' + target + ' ' + unit + ' a day',
     corners: [['l', 'Baseline', vals[0] + (count ? '' : ' mg')], ['r', 'Zero by', esc(fmtDay(p.zeroBy))]]
   });
   const last = lastWeek ? 'Last week averaged ' + (count ? lastWeek.stats.avgCount.toFixed(1) : Math.round(lastWeek.stats.avgMg) + ' mg') + ' a day against a target of ' + (count ? lastWeek.targets.count : lastWeek.targets.mg + ' mg') + (lastWeek.met ? ', so the plan moved on.' : ', so this step is held.') : 'This is your first week.';
   return header('Plan', 'Week ' + p.week + ' of your plan') + dial +
-    '<div class="dial-words"><span>' + (count ? 'Pouches' : 'Milligrams') + ' a day at each step, one a week.</span></div>' +
+    '<div class="dial-words"><span>' + (count ? 'Pouches' : 'Milligrams') + ' a day at each step, one a week. Width is the day\'s target.</span></div>' +
     '<div class="coach-tile"><button class="coach-main" data-act="planWhyToggle" aria-expanded="' + !!ui.planWhy + '"><span class="coach-title">' + (target === 0 ? 'This week\'s target is zero.' : 'This week: ' + target + ' ' + unit + ' a day.') + '</span>' +
     '<span class="coach-benefit">' + esc(last) + '</span><span class="coach-why">' + (ui.planWhy ? 'Less' : 'Why') + chevron(ui.planWhy) + '</span></button>' +
     (ui.planWhy ? '<div class="coach-more">A step moves on after a week that meets its target, and is held for another week if not. These targets step down from your baseline week to zero over ' + p.N + ' steps. Cutting down to a set quit date worked about as well as stopping at once in a review of 22 trials (Lindson 2019). The trials tested cutting down to a date, not cutting down with no end, so your plan has one. The gap and first-pouch targets are provisional.</div>' : '') + '</div>' +
@@ -969,7 +976,7 @@ function viewProfile(c) {
     '<div class="row" style="gap:6px"><input type="number" inputmode="decimal" min="30" max="250" step="0.5" placeholder="' + DEFAULT_WEIGHT_KG + '" value="' + (settings.weightKg || '') + '" data-act-change="weight" aria-label="Body weight in kg" class="inlinefield" style="width:76px"><span class="small">kg</span></div></div>' +
     '<div class="list-row"><div><div style="font-size:14px;font-weight:600">Check-ins</div><div class="small">Shown when you open the app after a pouch-free stretch.</div></div><button class="switch' + (settings.checkins ? ' on' : '') + '" role="switch" aria-checked="' + !!settings.checkins + '" aria-label="Check-ins" data-act="toggleCheckins"><span></span></button></div></div>' +
     '<a class="card" href="#learn" style="margin-top:6px"><div class="row"><div class="strong">Learn what nicotine does</div>' + ICON_NEXT + '</div><div class="small" style="margin-top:4px">Heart, brain, withdrawal, sleep, sport, long-term risk and safety, with your numbers.</div></a>' +
-    '<div class="label section" role="heading" aria-level="2">Products and tins</div><div class="list">' + products + '</div>' +
+    '<div class="label section" id="products" role="heading" aria-level="2">Products and tins</div><div class="list">' + products + '</div>' +
     '<button class="btn outline full" data-act="openProduct" data-id="">Add a product</button>' +
     '<div class="label section" role="heading" aria-level="2">Data</div><div class="row"><button class="btn outline flex" data-act="export">Export backup</button><button class="btn outline flex" data-act="import">Import backup</button></div>' +
     '<div class="small">' + entries.length + ' entries stored on this device' + (first ? ' (since ' + first + ')' : '') + '. Data lives in this browser only. Last backup: ' + backupAge(Date.now()) + '.</div>' +
@@ -1022,7 +1029,7 @@ function overlayLog(c) {
   const blocked = o.when === 'now' && c.active;
   return '<div class="sheet"><div class="grab"></div><div class="row"><div class="h1" role="heading" aria-level="1" style="font-size:20px">Log a pouch</div>' + closeBtn() + '</div>' +
     '<div class="label">Product</div>' + productChoices(p.id) +
-    '<div class="small">' + esc(p.name) + (p.left !== null ? ' · ' + p.left + ' left in the tin' : '') + '. <a href="#profile" data-act="close" style="color:var(--accent)">Manage products</a></div>' +
+    '<div class="small">' + esc(p.name) + (p.left !== null ? ' · ' + p.left + ' left in the tin' : '') + '. <a href="#profile" data-act="manageProducts" style="color:var(--accent)">Manage products</a></div>' +
     '<div class="label">When</div><div class="grid2"><button class="choice' + (o.when === 'now' ? ' on' : '') + '" aria-pressed="' + !!(o.when === 'now') + '" data-act="when" data-w="now">Now</button><button class="choice' + (o.when === 'earlier' ? ' on' : '') + '" aria-pressed="' + !!(o.when === 'earlier') + '" data-act="when" data-w="earlier">Earlier</button></div>' +
     (o.when === 'now' ? '<div class="body">' + (blocked ? 'A pouch is already in. Take it out first, or log this one as earlier.' : 'Starts the timer now. You take it out from the Now screen.') + '</div>'
       : '<div class="field"><div><div class="label">In</div></div><input type="datetime-local" id="logIn" aria-label="In time" value="' + toLocalInput(o.inTs) + '" data-bind="inTs"></div>' +
@@ -1113,7 +1120,7 @@ function overlayPlanChange(c) {
   return '<div class="panel"><div class="h1" role="heading" aria-level="1" style="font-size:20px">' + esc(o.title) + '</div>' +
     (o.note ? '<div class="body">' + esc(o.note) + '</div>' : '') +
     '<div>' + row("Today's target", val(before), val(after)) + row('Step', before.level + ' of ' + before.N, after.level + ' of ' + after.N) + row('Zero by', fmtDay(before.zeroBy), fmtDay(after.zeroBy)) + '</div>' +
-    '<div class="body">Weeks already finished are re-marked against the new settings too.</div>' +
+    '<div class="body">' + (o.change.startTs ? 'Your logged pouches stay on record. Earlier weeks stop counting as plan weeks.' : 'Weeks already finished stay as they were.') + '</div>' +
     '<button class="btn primary full" data-act="close">Keep my plan</button><button class="btn outline full" data-act="planConfirm">Change it</button></div>';
 }
 
@@ -1191,6 +1198,7 @@ const actions = {
     if (persist()) toast(keptDays(free) || 'Logged, about ' + fmtMin((now - e.inTs) / MIN) + ' in', snap, false, e.inTs);
     if (overlay) close(); else render();
   },
+  manageProducts() { ui.jump = 'products'; close(); location.hash = '#profile'; },
   logMore() { const c = context(); overlay.quick = false; overlay.when = c.active ? 'earlier' : 'now'; renderOverlay(); },
   takeOut() {
     const a = entries.find(e => e.outTs === null);
@@ -1362,7 +1370,10 @@ const actions = {
   },
   toggleCheckins() { settings.checkins = !settings.checkins; persist(); render(); },
   startPlan() { settings.plan.startTs = dayStart(Date.now()); persist(); location.hash = '#plan'; render(); },
-  restartPlan() { open('planChange', { change: { startTs: dayStart(Date.now()) }, title: 'Restart the plan from today?', note: 'Your baseline becomes the last 7 days, and the steps start again from there.' }); },
+  restartPlan() {
+    const p = context().plan;
+    open('planChange', { change: { startTs: dayStart(Date.now()), baseFromTs: p.baseFromTs || settings.plan.baseFromTs || addDays(p.start, -7), locked: [] }, title: 'Restart the plan from today?', note: 'Your baseline stays as your original week, and the steps start again from there.' });
+  },
   planMode(t) { askPlanChange({ mode: t.dataset.m }, t.dataset.m === 'count' ? 'Step down the number of pouches instead?' : 'Step down strength instead?'); },
   planWeeks(t) { askPlanChange({ weeks: Number(t.dataset.w) }, 'Change the plan to ' + t.dataset.w + ' steps?'); },
   planConfirm() {
@@ -1382,6 +1393,7 @@ const actions = {
   },
   range(t) { ui.range = t.dataset.r; render(); },
   zoom(t) { ui.zoom = Number(t.dataset.z); ui.readTs = null; render(); },
+  howToggle() { ui.howOpen = !ui.howOpen; render(); },
   bodySys(t) { ui.bodyOpen = ui.bodyOpen === t.dataset.id ? null : t.dataset.id; render(); },
   pick(t) { ui.pick = t.dataset.k; render(); },
   scorePart(t) { const i = Number(t.dataset.i); ui.scoreOpen = ui.scoreOpen === i ? -1 : i; render(); },
@@ -1397,6 +1409,8 @@ function askPlanChange(change, title) {
   const c = context(), key = Object.keys(change)[0];
   if (settings.plan[key] === change[key]) return;
   if (!c.plan) { settings.plan[key] = change[key]; persist(); render(); return; }
+  // Finished weeks stay as they were: their step, target and result are kept as they stand.
+  change.locked = c.plan.history.map(h => ({ level: h.level, met: h.met, targets: { ...h.targets, mode: h.targets.mode || c.plan.mode } }));
   open('planChange', { change, title });
 }
 
@@ -1533,6 +1547,8 @@ function render() {
   $view.innerHTML = VIEWS[r](c);
   document.body.dataset.mood = r === 'nicotine' ? (c.active ? 'in' : c.after ? 'free' : 'away') : r === 'whatif' ? (c.active || ui.pick !== 'none' ? 'in' : c.after ? 'free' : 'away') : r !== 'now' ? 'away' : c.active ? 'in' : c.after ? 'free' : c.plan && (c.plan.mode === 'count' ? c.todayStats.count > c.plan.targets.count : c.todayStats.mg > c.plan.targets.mg) ? 'over' : 'away';
   if (r === 'nicotine') showReading();
+  const jump = ui.jump && document.getElementById(ui.jump);
+  if (jump) { jump.scrollIntoView(); ui.jump = null; }
   $tabs.querySelectorAll('[data-tab]').forEach(a => {
     a.classList.toggle('on', a.dataset.tab === r);
     if (a.dataset.tab === r) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');

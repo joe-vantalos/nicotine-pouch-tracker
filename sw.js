@@ -4,15 +4,15 @@
 //   new release shows straight away; the stored copy is used offline.
 // - Scripts, styles, icons, font: stored copy first. Their file names carry a
 //   version (ui.js?v=16), so a release that changes a file must bump its ?v=.
-const CACHE = 'pouch-tracker-v23';
+const CACHE = 'pouch-tracker-v24';
 const PAGE = './';
 const SHELL = [
   PAGE,
-  'styles.css?v=27',
-  'store.js?v=9',
-  'model.js?v=19',
+  'styles.css?v=28',
+  'store.js?v=10',
+  'model.js?v=20',
   'learn.js?v=10',
-  'ui.js?v=39',
+  'ui.js?v=41',
   'manifest.webmanifest?v=3',
   'icons/logo.svg?v=3',
   'icons/trail-favicon-32.png',
@@ -49,7 +49,12 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
-  if (e.request.mode === 'navigate') { e.respondWith(page()); return; }
+  // Only the app itself is a page here. Any other .html goes straight to the network.
+  if (e.request.mode === 'navigate') {
+    if (/\.html$/.test(url.pathname) && !/\/index\.html$/.test(url.pathname)) return;
+    e.respondWith(page());
+    return;
+  }
   if (url.origin === location.origin || FONT_HOSTS.includes(url.hostname)) e.respondWith(stored(e.request));
 });
 
