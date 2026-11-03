@@ -17,7 +17,7 @@ const $toast = document.getElementById('toast');
 const $tabs = document.getElementById('tabs');
 const $importFile = document.getElementById('importFile');
 
-const APP_VERSION = '2.0.0-rc.2';
+const APP_VERSION = '2.0.0-rc.3';
 const TAGS = ['Work', 'After food', 'Drinking', 'Stress', 'Boredom', 'Habit'];
 const ICON_BACK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
 const ICON_CLOSE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>';
@@ -752,33 +752,70 @@ function viewScore(c) {
 
 // ---- Plan ----
 
+// The plan as a tail: one piece for each step, from your baseline round to zero. Each piece's
+// width is that step's daily target, on the same dial as Now. Steps behind you are dim, this
+// week's is bright, and the steps to come fade out.
+function planDial(vals, level, center, opt) {
+  const { size, mid, inner, rim, maxW } = TAIL, max = Math.max(...vals, 1);
+  const n = vals.length, gap = 0.035, sweep = 2 * Math.PI * 0.94, each = sweep / n;
+  const key = vals.join(',') + '|' + level, animate = ui.planKey !== key;
+  ui.planKey = key;
+  let pieces = '', labels = '', glow = '';
+  vals.forEach((v, i) => {
+    const a0 = i * each, a1 = a0 + each - gap, w = opt.even ? 4 : v > 0 ? Math.max(3, v / max * maxW) : 1.5, out = [], back = [];
+    for (let k = 0; k <= 12; k++) {
+      const a = a0 + (a1 - a0) * k / 12;
+      out.push(tailPoint(inner + w, a));
+      back.unshift(tailPoint(inner, a));
+    }
+    const shape = 'M' + out.concat(back).join('L') + 'Z', cur = i === level;
+    const fill = opt.even ? (cur ? 'var(--text)' : i < level ? 'var(--mint-hot)' : 'rgba(255, 255, 255, 0.2)') : cur ? 'var(--mint-hot)' : i < level ? 'rgba(170, 255, 225, 0.3)' : tailColour((i - level) / Math.max(1, n - 1 - level));
+    pieces += '<path d="' + shape + '" fill="' + fill + '"' + (animate ? ' style="animation-delay:' + (i * 40) + 'ms"' : '') + '/>';
+    if (cur) glow = '<svg class="dial-glow" viewBox="0 0 ' + size + ' ' + size + '" aria-hidden="true"><path d="' + shape + '"/></svg>';
+    const m = (a0 + a1) / 2, r = rim + 9;
+    labels += '<text class="dial-hour' + (cur ? ' on' : '') + '" x="' + (mid + r * Math.sin(m)).toFixed(1) + '" y="' + (mid - r * Math.cos(m) + 4).toFixed(1) + '">' + v + '</text>';
+  });
+  return '<div class="dial">' + glow + '<svg class="dial-face' + (animate ? ' draw' : '') + '" viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="' + esc(opt.label) + '">' + labels + pieces + '</svg>' +
+    '<div class="dial-center">' + center + '</div>' + opt.corners.map(([side, text, value]) => '<div class="dial-mark ' + side + '"><span>' + text + '</span><b>' + value + '</b></div>').join('') + '</div>';
+}
+
+function planStat(label, value, note) {
+  return '<div class="card" style="padding:12px 14px"><div class="label">' + label + '</div><div class="num" style="margin-top:4px">' + value + '</div><div class="small">' + note + '</div></div>';
+}
+
 function viewPlan(c) {
   if (!c.plan) {
-    if (!c.base.complete) return header('Plan', 'Starts after your baseline week') + '<div class="card"><div style="display:flex;align-items:flex-end;gap:6px;height:90px">' + [90, 78, 66, 54, 42, 30, 18, 6].map(h => '<div style="flex:1;height:' + h + 'px;border-radius:2px;border:1px dashed var(--faint)"></div>').join('') + '</div><div class="strong" style="margin-top:14px">Baseline day ' + c.base.day + ' of 7</div><div class="body" style="margin-top:8px">Log as normal for 7 days. Then the plan steps you down from your own normal, week by week, to zero.</div></div>';
-    return header('Plan', 'Your baseline week is ready') + planOptions() + '<button class="btn accent full" data-act="startPlan">Start my plan today</button>';
+    if (!c.base.complete) {
+      const center = '<div class="label dial-state">Baseline</div><div class="hero-num">Day ' + c.base.day + '</div><div class="small">of 7</div>';
+      return header('Plan', 'Starts after your baseline week') + planDial([1, 2, 3, 4, 5, 6, 7], c.base.day - 1, center, { even: true, label: 'Day ' + c.base.day + ' of your 7-day baseline week', corners: [] }) +
+        '<div class="card"><div class="strong">No targets yet.</div><div class="body" style="margin-top:8px">Log as normal for 7 days. Then the plan steps you down from your own normal, week by week, to zero.</div></div>';
+    }
+    const B = periodStats(entries, settings, c.base.start, c.base.end, c.now), count = settings.plan.mode === 'count', N = settings.plan.weeks;
+    const vals = [count ? Math.round(B.avgCount * 10) / 10 : Math.round(B.avgMg)];
+    for (let l = 1; l <= N; l++) vals.push(count ? targetsFor(B, l, N).count : targetsFor(B, l, N).mg);
+    const center = '<div class="label dial-state">Your normal</div><div class="hero-num">' + vals[0] + '</div><div class="small">' + (count ? 'pouches' : 'mg') + ' a day</div><div class="dial-level">' + N + ' steps to zero</div>';
+    return header('Plan', 'Your baseline week is ready') +
+      planDial(vals, 0, center, { label: 'A plan of ' + N + ' steps, from ' + vals[0] + ' a day to zero', corners: [] }) +
+      '<div class="dial-words"><span>' + (count ? 'Pouches' : 'Milligrams') + ' a day at each step, one a week.</span></div>' + planOptions() + '<button class="btn accent full" data-act="startPlan">Start my plan today</button>';
   }
   const p = c.plan, count = p.mode === 'count', t = p.targets;
   const vals = [count ? Math.round(p.B.avgCount * 10) / 10 : Math.round(p.B.avgMg)];
   for (let l = 1; l <= p.N; l++) vals.push(count ? targetsFor(p.B, l, p.N).count : targetsFor(p.B, l, p.N).mg);
-  const max = Math.max(...vals, 1);
-  let bars = '', labels = '';
-  vals.forEach((v, i) => {
-    const cur = i === p.level, done = i < p.level;
-    bars += '<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px"><div style="font-size:11px;font-weight:700;color:' + (cur ? 'var(--text)' : 'var(--muted)') + '">' + v + '</div>' +
-      '<div style="width:100%;border-radius:2px;height:' + Math.max(3, Math.round(v / max * 84)) + 'px;background:' + (cur ? 'var(--text)' : done ? 'var(--faint)' : 'transparent') + ';border:' + (cur || done ? '0' : '1px dashed var(--faint)') + '"></div></div>';
-    labels += '<div style="flex:1;text-align:center;color:' + (cur ? 'var(--text)' : 'var(--muted)') + '">' + (i === 0 ? 'Base' : i) + '</div>';
+  const lastWeek = p.history[p.history.length - 1], target = count ? t.count : t.mg;
+  const unit = count ? (target === 1 ? 'pouch' : 'pouches') : 'mg';
+  const center = '<div class="label dial-state">This week</div><div class="hero-num">' + target + '</div><div class="small">' + unit + ' a day</div><div class="dial-level">Step ' + p.level + ' of ' + p.N + '</div>';
+  const dial = planDial(vals, p.level, center, {
+    label: 'Your plan: ' + p.N + ' steps from ' + vals[0] + ' a day to zero. This week is step ' + p.level + ', ' + target + ' ' + unit + ' a day',
+    corners: [['l', 'Baseline', vals[0] + (count ? '' : ' mg')], ['r', 'Zero by', esc(fmtDay(p.zeroBy))]]
   });
-  const row = (l, s, v) => '<div class="list-row"><div><div style="font-size:14px;font-weight:600">' + l + '</div><div class="small">' + s + '</div></div><div class="strong">' + v + '</div></div>';
-  const lastWeek = p.history[p.history.length - 1];
-  return header('Plan', 'Week ' + p.week + ' · step ' + p.level + ' of ' + p.N + ' · zero by ' + fmtDay(p.zeroBy)) +
-    '<div class="card"><div style="display:flex;align-items:flex-end;gap:6px;height:110px">' + bars + '</div><div style="display:flex;gap:6px;margin-top:6px;font-size:11px;font-weight:600">' + labels + '</div>' +
-    '<div class="small" style="margin-top:10px">' + (count ? 'Pouches a day' : 'Milligrams a day') + ' at each step, one a week. A step moves on after a week that meets its target, and is held for another week if not.</div></div>' +
-    '<div class="label section" role="heading" aria-level="2">This week</div><div class="list">' +
-    (count ? row('Pouches a day', 'Baseline ' + p.B.avgCount.toFixed(1), String(t.count)) : row('Nicotine a day', 'Baseline ' + Math.round(p.B.avgMg) + ' mg', t.mg + ' mg')) +
-    row('Gap between', 'At least, during the day', fmtMin(t.gap)) + row('First pouch', 'After waking (' + settings.wakeTime + ')', fmtMin(t.first) + '+') + '</div>' +
-    '<div><div class="body">' + (lastWeek ? 'Last week averaged ' + (count ? lastWeek.stats.avgCount.toFixed(1) : Math.round(lastWeek.stats.avgMg) + ' mg') + ' a day against a target of ' + (count ? lastWeek.targets.count : lastWeek.targets.mg + ' mg') + (lastWeek.met ? ', so the plan moved on.' : ', so this step is held.') : 'This is your first week.') + '</div>' +
-    (ui.planWhy ? '<div class="body" style="margin-top:8px">These targets step down from your baseline week to zero over ' + p.N + ' steps. Cutting down to a set quit date worked about as well as stopping at once in a review of 22 trials (Lindson 2019). The trials tested cutting down to a date, not cutting down with no end, so your plan has one. The gap and first-pouch targets are provisional.</div>' : '') +
-    '<button class="linkish" data-act="planWhyToggle" aria-expanded="' + !!ui.planWhy + '">' + (ui.planWhy ? 'Less' : 'Why these targets') + '</button></div>' + nextTinCard(c) + reviewCard(c) +
+  const last = lastWeek ? 'Last week averaged ' + (count ? lastWeek.stats.avgCount.toFixed(1) : Math.round(lastWeek.stats.avgMg) + ' mg') + ' a day against a target of ' + (count ? lastWeek.targets.count : lastWeek.targets.mg + ' mg') + (lastWeek.met ? ', so the plan moved on.' : ', so this step is held.') : 'This is your first week.';
+  return header('Plan', 'Week ' + p.week + ' of your plan') + dial +
+    '<div class="dial-words"><span>' + (count ? 'Pouches' : 'Milligrams') + ' a day at each step, one a week.</span></div>' +
+    '<div class="coach-tile"><button class="coach-main" data-act="planWhyToggle" aria-expanded="' + !!ui.planWhy + '"><span class="coach-title">' + (target === 0 ? 'This week\'s target is zero.' : 'This week: ' + target + ' ' + unit + ' a day.') + '</span>' +
+    '<span class="coach-benefit">' + esc(last) + '</span><span class="coach-why">' + (ui.planWhy ? 'Less' : 'Why') + chevron(ui.planWhy) + '</span></button>' +
+    (ui.planWhy ? '<div class="coach-more">A step moves on after a week that meets its target, and is held for another week if not. These targets step down from your baseline week to zero over ' + p.N + ' steps. Cutting down to a set quit date worked about as well as stopping at once in a review of 22 trials (Lindson 2019). The trials tested cutting down to a date, not cutting down with no end, so your plan has one. The gap and first-pouch targets are provisional.</div>' : '') + '</div>' +
+    '<div class="grid2">' + planStat('Gap between', fmtMin(t.gap), 'At least, during the day') + planStat('First pouch', fmtMin(t.first) + '+', 'After waking (' + settings.wakeTime + ')') + '</div>' +
+    nextTinCard(c) + reviewCard(c) +
     '<div class="label section" role="heading" aria-level="2">Plan settings</div>' + planOptions() +
     '<button class="btn outline full" data-act="restartPlan">Restart the plan from today</button>';
 }
@@ -1430,7 +1467,7 @@ function route() { const r = location.hash.slice(1); return VIEWS[r] ? r : 'now'
 function render() {
   const r = route(), c = context();
   $view.innerHTML = VIEWS[r](c);
-  document.body.dataset.mood = r !== 'now' ? 'calm' : c.active ? 'in' : c.after ? 'free' : c.plan && (c.plan.mode === 'count' ? c.todayStats.count > c.plan.targets.count : c.todayStats.mg > c.plan.targets.mg) ? 'over' : 'away';
+  document.body.dataset.mood = r === 'plan' ? 'away' : r !== 'now' ? 'calm' : c.active ? 'in' : c.after ? 'free' : c.plan && (c.plan.mode === 'count' ? c.todayStats.count > c.plan.targets.count : c.todayStats.mg > c.plan.targets.mg) ? 'over' : 'away';
   if (r === 'nicotine') showReading();
   $tabs.querySelectorAll('[data-tab]').forEach(a => {
     a.classList.toggle('on', a.dataset.tab === r);

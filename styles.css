@@ -110,6 +110,7 @@ a { color: inherit; text-decoration: none; }
 .dial-tick { stroke: rgba(255, 255, 255, 0.28); stroke-width: 1.5; stroke-linecap: round; }
 .dial-tick.major { stroke: rgba(255, 255, 255, 0.7); }
 .dial-hour { fill: var(--soft); font-size: 11px; font-weight: 600; text-anchor: middle; }
+.dial-hour.on { fill: var(--mint-hot); font-size: 14px; font-weight: 700; }
 .dial-rim { fill: none; stroke: rgba(255, 255, 255, 0.18); stroke-width: 2.4; stroke-linecap: round; }
 .dial-rim.on { stroke-width: 2.8; }
 .dial-now { stroke: var(--text); stroke-width: 2.4; stroke-linecap: round; }
@@ -118,7 +119,7 @@ a { color: inherit; text-decoration: none; }
 @keyframes tail-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .dial-face.draw path { animation: none !important; } }
 .dial-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 20%; pointer-events: none; }
-.dial-center .hero-num { font-size: min(56px, 14vw); line-height: 1.1; margin: 4px 0 2px; white-space: nowrap; }
+.dial-center .hero-num { font-size: min(56px, 14vw); line-height: 1.1; margin: 4px 0 6px; white-space: nowrap; }
 .dial-center .dial-state { justify-content: center; }
 .dial-center .small { color: var(--soft); }
 .dial-level { margin-top: 8px; font-size: 14px; font-weight: 700; color: var(--mint-hot); white-space: nowrap; }
@@ -131,7 +132,8 @@ a { color: inherit; text-decoration: none; }
 .dial-words svg { flex: none; }
 
 /* The coach: the one solid colour on the page. Dark text on bright, so it reads in daylight. */
-.coach-tile { margin-top: 12px; border-radius: var(--r-tile); background: linear-gradient(120deg, #8CFBD2, #44E3A6); color: #05241A; box-shadow: 0 10px 34px rgba(var(--light), 0.34); overflow: hidden; }
+.hero .coach-tile { margin-top: 12px; }
+.coach-tile { border-radius: var(--r-tile); background: linear-gradient(120deg, #8CFBD2, #44E3A6); color: #05241A; box-shadow: 0 10px 34px rgba(var(--light), 0.34); overflow: hidden; }
 .coach-tile.over { background: linear-gradient(120deg, #FFC887, #F5A04A); color: #2B1603; }
 .coach-main { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; align-items: center; width: 100%; padding: 14px 16px; border: 0; background: transparent; color: inherit; text-align: left; }
 .coach-title { grid-column: 1; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.25; }
