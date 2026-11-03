@@ -280,7 +280,7 @@ function doubledUp(entries, active) {
 }
 
 function hoursBelow(series, low) {
-  return series.filter(p => p[1] < low).length * STEP_MIN / 60;
+  return Math.max(0, series.filter(p => p[1] < low).length - 1) * STEP_MIN / 60;
 }
 
 // Longest continuous stretch below the low level between 18:00 the day before and noon.

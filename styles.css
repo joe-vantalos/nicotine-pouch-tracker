@@ -66,7 +66,7 @@ a { color: inherit; text-decoration: none; }
 .label { font-size: 14px; font-weight: 600; color: var(--muted); }
 .label.accent { color: var(--accent); }
 .section { margin-top: 14px; margin-bottom: -6px; }
-.hero-num { font-size: 64px; font-weight: 700; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; }
+.hero-num { font-size: 64px; font-weight: 700; letter-spacing: -0.04em; line-height: 1; margin-left: -2px; }
 .big { font-size: 44px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
 .num { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .small { font-size: 12px; font-weight: 500; color: var(--muted); line-height: 1.5; }
@@ -121,10 +121,10 @@ a { color: inherit; text-decoration: none; }
 .avatar { width: 44px; height: 44px; border-radius: 22px; background: var(--raised); display: inline-flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600; color: var(--soft); flex: none; }
 .linkish { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: transparent; font-size: 14px; font-weight: 500; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--faint); }
 
-/* One selected style everywhere: filled off-white. */
+/* One selected style everywhere. Solid white is kept for the one primary button. */
 .choice { min-height: 48px; border-radius: var(--r-control); border: 1px solid var(--line); background: transparent; color: var(--soft); font-size: 14px; font-weight: 600; padding: 6px 10px; }
 .pill { min-height: 44px; border-radius: 22px; border: 1px solid var(--line); background: transparent; color: var(--soft); font-size: 14px; font-weight: 500; padding: 0 14px; white-space: nowrap; }
-.choice.on, .pill.on, .segment button.on { background: var(--text); border-color: var(--text); color: var(--ground); font-weight: 600; }
+.choice.on, .pill.on, .segment button.on { background: rgba(255, 255, 255, 0.14); border-color: var(--muted); color: var(--text); font-weight: 600; }
 .wrap { display: flex; flex-wrap: wrap; gap: 8px; }
 .segment { display: grid; gap: 4px; padding: 4px; border-radius: 26px; background: var(--tile); border: 1px solid var(--tile-edge); }
 .segment button { min-height: 44px; border: none; border-radius: 22px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; padding: 4px 8px; }
@@ -149,9 +149,9 @@ a { color: inherit; text-decoration: none; }
 .daynum { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 
 /* Navigation: a floating frosted pill, with the + beside it so it covers nothing. */
-#tabs { position: fixed; left: 0; right: 0; bottom: 0; padding: 0 16px max(12px, env(safe-area-inset-bottom)); z-index: 10; pointer-events: none; }
+#tabs { position: fixed; left: 0; right: 0; bottom: 0; padding: 0 20px max(12px, env(safe-area-inset-bottom)); z-index: 10; pointer-events: none; }
 #tabs::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 110px; background: linear-gradient(to top, var(--ground) 35%, transparent); z-index: -1; }
-#tabs .inner { max-width: 448px; margin: 0 auto; display: flex; align-items: center; gap: 10px; pointer-events: auto; }
+#tabs .inner { max-width: 440px; margin: 0 auto; display: flex; align-items: center; gap: 10px; pointer-events: auto; }
 .pillnav { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; height: 60px; padding: 4px; border-radius: 30px; background: rgba(30, 33, 37, 0.72); border: 1px solid rgba(255, 255, 255, 0.1); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
 .pillnav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border-radius: 26px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .pillnav a svg { width: 20px; height: 20px; }
@@ -164,9 +164,18 @@ a { color: inherit; text-decoration: none; }
 .sheet { position: absolute; bottom: 0; width: 100%; max-width: 480px; max-height: 92vh; overflow-y: auto; background: var(--solid); border-radius: var(--r-sheet) var(--r-sheet) 0 0; border-top: 1px solid var(--line); padding: 10px 20px max(24px, calc(env(safe-area-inset-bottom) + 12px)); display: flex; flex-direction: column; gap: 14px; }
 .sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--faint); align-self: center; flex: none; }
 .panel { position: absolute; top: max(6vh, env(safe-area-inset-top)); width: calc(100% - 32px); max-width: 448px; max-height: 88vh; overflow-y: auto; background: var(--solid); border: 1px solid var(--line); border-radius: var(--r-sheet); padding: 20px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); display: flex; flex-direction: column; gap: 14px; }
-.field { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-radius: var(--r-control); background: var(--raised); padding: 8px 8px 8px 16px; }
-.field input, .field select { background: var(--track); border: 1px solid var(--line); border-radius: 12px; height: 44px; padding: 0 10px; font-size: 16px; font-weight: 600; color-scheme: dark; min-width: 0; }
-.field input[type="text"], .field input[type="number"] { width: 130px; }
+.field { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; border-bottom: 1px solid var(--divider); }
+.field input, .field select { background: transparent; border: 0; height: 44px; padding: 0; font-size: 16px; font-weight: 600; text-align: right; color-scheme: dark; min-width: 0; flex: 1; }
+.field input::placeholder { color: var(--muted); font-weight: 400; opacity: 1; }
+.field .label { flex: none; }
+.nudges { display: flex; justify-content: flex-end; gap: 6px; margin-top: -6px; }
+.nudges .pill { padding: 0 10px; font-size: 12px; }
+.switch { width: 52px; height: 32px; flex: none; border-radius: 16px; border: 0; padding: 3px; background: var(--track); display: inline-flex; margin: 6px 0; }
+.switch span { width: 26px; height: 26px; border-radius: 13px; background: var(--muted); display: block; }
+.switch.on { background: var(--accent); justify-content: flex-end; }
+.switch.on span { background: var(--ground); }
+.xaxis { position: relative; height: 16px; margin-top: 6px; font-size: 11px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.xaxis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .inlinefield { background: var(--raised); border: 1px solid var(--line); border-radius: 12px; height: 44px; padding: 0 10px; font-size: 14px; font-weight: 600; color-scheme: dark; min-width: 0; max-width: 170px; }
 
 /* Toast: above the navigation and above any open sheet. */
