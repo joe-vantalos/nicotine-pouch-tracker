@@ -6,18 +6,23 @@
   --track: #24282D;
   --line: #2C3036;
   --faint: #4A4F56;
-  --muted: #9A9EA6;
+  --muted: #B9BEC4;
   --soft: #C9CCD1;
   --text: #F4F5F6;
   /* Colour has one job each: mint is moving away from nicotine, amber is over, red is delete. */
   --accent: #5EE0B0;
   --accent-dim: rgba(94, 224, 176, 0.12);
   --accent-line: rgba(94, 224, 176, 0.4);
+  --mint-hot: #7DF7C8;
+  /* The light behind the page. Now changes it with the state: mint away from nicotine, white with a pouch in, amber over. */
+  --light: 45, 214, 150;
+  --light-2: 0, 150, 120;
+  --light-top: 0.78;
   --warn: #F5A04A;
   --danger: #F08A8A;
   /* Tiles are frosted, so the glow behind the page shows through. */
-  --tile: rgba(255, 255, 255, 0.045);
-  --tile-edge: rgba(255, 255, 255, 0.08);
+  --tile: rgba(255, 255, 255, 0.07);
+  --tile-edge: rgba(255, 255, 255, 0.14);
   --divider: rgba(255, 255, 255, 0.07);
   /* Corners */
   --r-tile: 18px;
@@ -31,19 +36,24 @@ body {
   font-family: Manrope, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: var(--text);
   min-height: 100vh;
-  background: var(--ground);
   -webkit-text-size-adjust: 100%;
 }
-/* Fixed behind everything: the logo's green, fading into the dark. */
+/* Fixed behind everything: colour for the frosted tiles to frost. */
 body::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(70% 300px at 78% -40px, rgba(94, 224, 176, 0.2), transparent 100%),
-    radial-gradient(90% 420px at 10% 75%, rgba(94, 224, 176, 0.05), transparent 100%);
+    radial-gradient(95% 360px at 85% -40px, rgba(var(--light), var(--light-top)), transparent 100%),
+    radial-gradient(70% 300px at -5% 34%, rgba(var(--light-2), 0.44), transparent 100%),
+    radial-gradient(90% 320px at 100% 74%, rgba(var(--light), 0.42), transparent 100%),
+    radial-gradient(80% 260px at 5% 102%, rgba(var(--light-2), 0.4), transparent 100%);
 }
+body[data-mood="calm"]::before { opacity: 0.55; }
+body[data-mood="in"] { --light: 200, 215, 235; --light-2: 70, 90, 120; --light-top: 0.5; }
+body[data-mood="over"] { --light: 255, 150, 50; --light-2: 60, 45, 35; --light-top: 0.55; }
+body[data-mood="free"] { --light-top: 0.95; }
 body.locked { overflow: hidden; }
 button, input, select { font-family: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -84,11 +94,58 @@ a { color: inherit; text-decoration: none; }
 /* Header: same height on every tab, so nothing jumps. */
 .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
 .head-main { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.mark { width: 40px; height: 40px; display: block; flex: none; margin-left: -6px; }
+.mark { width: 40px; height: 40px; display: block; flex: none; border-radius: 10px; }
 .back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin: -6px 0 -6px -6px; padding-right: 12px; font-size: 14px; font-weight: 500; color: var(--muted); align-self: flex-start; }
 
 /* The status on Now stands alone on the page: it is the one thing that is not a tile. */
-.hero { padding: 6px 0 10px; }
+.hero { padding: 0 0 4px; }
+
+/* The tail: the nicotine in you, leaving, round a 12-hour clock. Its width is the level. */
+.dial-link { display: block; }
+.dial { position: relative; width: min(100%, 326px); aspect-ratio: 1; margin: 0 auto; }
+.dial svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+.dial-glow { filter: blur(18px); opacity: 0.75; }
+.dial-glow path { fill: var(--mint-hot); }
+.dial-glow circle { stroke: var(--mint-hot); }
+.dial-tick { stroke: rgba(255, 255, 255, 0.28); stroke-width: 1.5; stroke-linecap: round; }
+.dial-tick.major { stroke: rgba(255, 255, 255, 0.7); }
+.dial-hour { fill: var(--soft); font-size: 11px; font-weight: 600; text-anchor: middle; }
+.dial-rim { fill: none; stroke: rgba(255, 255, 255, 0.18); stroke-width: 2.4; stroke-linecap: round; }
+.dial-rim.on { stroke-width: 2.8; }
+.dial-now { stroke: var(--text); stroke-width: 2.4; stroke-linecap: round; }
+.dial-clear { fill: none; stroke: var(--mint-hot); stroke-width: 2.4; }
+.dial-face.draw path:not(.dial-tick):not(.dial-rim):not(.dial-now) { animation: tail-in 0.28s ease-out both; }
+@keyframes tail-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .dial-face.draw path { animation: none !important; } }
+.dial-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 20%; pointer-events: none; }
+.dial-center .hero-num { font-size: min(56px, 14vw); line-height: 1.1; margin: 4px 0 2px; white-space: nowrap; }
+.dial-center .dial-state { justify-content: center; }
+.dial-center .small { color: var(--soft); }
+.dial-level { margin-top: 8px; font-size: 14px; font-weight: 700; color: var(--mint-hot); white-space: nowrap; }
+.dial-mark { position: absolute; bottom: -2px; display: flex; flex-direction: column; gap: 0; font-size: 11px; font-weight: 500; color: var(--soft); line-height: 1.3; }
+.dial-mark b { font-size: 16px; font-weight: 700; color: var(--text); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.dial-mark.l { left: -6px; text-align: left; }
+.dial-mark.r { right: -6px; text-align: right; }
+.dial-first { font-size: 20px; line-height: 1.25; margin-bottom: 4px; }
+.dial-words { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--soft); }
+.dial-words svg { flex: none; }
+
+/* The coach: the one solid colour on the page. Dark text on bright, so it reads in daylight. */
+.coach-tile { margin-top: 12px; border-radius: var(--r-tile); background: linear-gradient(120deg, #8CFBD2, #44E3A6); color: #05241A; box-shadow: 0 10px 34px rgba(var(--light), 0.34); overflow: hidden; }
+.coach-tile.over { background: linear-gradient(120deg, #FFC887, #F5A04A); color: #2B1603; }
+.coach-main { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; align-items: center; width: 100%; padding: 14px 16px; border: 0; background: transparent; color: inherit; text-align: left; }
+.coach-title { grid-column: 1; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.25; }
+.coach-benefit { grid-column: 1; font-size: 14px; font-weight: 500; line-height: 1.4; margin-top: 2px; }
+.coach-why { grid-column: 2; grid-row: 1 / span 2; display: inline-flex; align-items: center; gap: 2px; font-size: 14px; font-weight: 700; min-height: 44px; }
+.coach-why svg { stroke: currentColor; }
+.coach-more { padding: 0 16px 14px; font-size: 14px; font-weight: 500; line-height: 1.45; }
+.coach-more a { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+
+/* Logging: the name of the pouch is the second line, so "I'm craving" fits beside it. */
+.log-btn { flex: 1; min-width: 0; height: 60px; flex-direction: column; line-height: 1.2; padding: 0 12px; }
+.log-sub { font-size: 12px; font-weight: 500; opacity: 0.7; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.craving-btn { flex: none; height: 60px; padding: 0 16px; background: rgba(255, 255, 255, 0.07); border-color: var(--accent); color: var(--mint-hot); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.btn.primary { box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3); }
 
 /* Tiles */
 .card, .list {
@@ -96,8 +153,8 @@ a { color: inherit; text-decoration: none; }
   background: var(--tile);
   border: 1px solid var(--tile-edge);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
 }
 .card { padding: 16px; display: block; width: 100%; text-align: left; }
 .card.coach { border-color: var(--accent-line); }
@@ -144,7 +201,8 @@ a { color: inherit; text-decoration: none; }
 /* Week strip */
 .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .week button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; border-radius: 14px; border: none; background: transparent; font-size: 12px; font-weight: 500; color: var(--muted); }
-.week button.today { background: var(--tile); color: var(--text); font-weight: 600; }
+.week-card { padding: 8px 8px 10px; }
+.week button.today { background: rgba(255, 255, 255, 0.14); color: var(--text); font-weight: 600; }
 .dayring { position: relative; width: 36px; height: 36px; display: block; }
 .dayring svg { display: block; }
 .daynum { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }

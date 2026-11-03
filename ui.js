@@ -88,29 +88,6 @@ function headerNow(line, sub) {
   return '<div class="head"><div class="head-main"><img class="mark" src="icons/logo.svg?v=3" alt="Pouch Tracker" width="40" height="40"><div><div class="strong" role="heading" aria-level="1">' + esc(line) + '</div><div class="sub" style="margin-top:0">' + esc(sub) + '</div></div></div>' + AVATAR + '</div>';
 }
 
-// A level curve. Past is solid, the projection after now is dashed.
-function curveSvg(series, nowTs, opt) {
-  const W = opt.w, H = opt.h, from = series[0][0], to = series[series.length - 1][0];
-  const all = series.concat(opt.extra || []);
-  const max = Math.max(...all.map(p => p[1]), opt.low ? opt.low * 3 : 0, 1e-9);
-  const x = t => ((t - from) / (to - from) * W).toFixed(1);
-  const y = v => (H - 3 - v / max * (H - 8)).toFixed(1);
-  const path = pts => pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]) + ' ' + y(p[1])).join(' ');
-  const past = series.filter(p => p[0] <= nowTs), future = series.filter(p => p[0] >= nowTs);
-  const nx = x(Math.min(Math.max(nowTs, from), to));
-  let s = '<svg width="100%" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" style="display:block;height:' + H + 'px" aria-hidden="true">';
-  if (opt.low) s += '<line x1="0" x2="' + W + '" y1="' + y(opt.low) + '" y2="' + y(opt.low) + '" stroke="var(--faint)" stroke-dasharray="3 5"/>';
-  if (past.length > 1) {
-    s += '<defs><linearGradient id="lvlFade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5EE0B0" stop-opacity="0.3"/><stop offset="1" stop-color="#5EE0B0" stop-opacity="0"/></linearGradient></defs>';
-    s += '<path d="' + path(past) + ' L' + nx + ' ' + H + ' L0 ' + H + ' Z" fill="url(#lvlFade)"/>';
-    s += trendPaths(past, path, 'stroke-width="2.5" stroke-linejoin="round"');
-  }
-  if (future.length > 1) s += trendPaths(future, path, 'stroke-width="2" stroke-dasharray="4 4" opacity="0.55"');
-  if (opt.extra && opt.extra.length > 1) s += '<path d="' + path(opt.extra) + '" fill="none" stroke="#F5A04A" stroke-width="2" stroke-dasharray="4 4"/>';
-  if (nowTs >= from && nowTs <= to) s += '<line x1="' + nx + '" x2="' + nx + '" y1="0" y2="' + H + '" stroke="#F4F5F6" stroke-width="1.5"/>';
-  return s + '</svg>';
-}
-
 // ---- Shared state for one render ----
 
 function context() {
@@ -139,20 +116,125 @@ function projected(c) {
 
 function viewFirstRun(c) {
   return headerNow(fmtDay(c.now) + ' · ' + fmtTime(c.now), 'Getting started') +
-    '<div class="hero"><div class="h1" role="heading" aria-level="1">Log your first pouch.</div><div class="body" style="margin-top:6px">One tap when a pouch goes in, one when it comes out.</div>' +
-    '<button class="btn primary full" style="margin-top:16px" data-act="putIn"' + (dataLoaded ? '' : ' disabled') + '>Put in ' + esc(c.usual.name) + '</button></div>' + baselineCard(c);
+    '<div class="hero">' + tailDial(c, { empty: true, center: '<div class="strong dial-first" role="heading" aria-level="1">Log your first pouch.</div><div class="small">One tap in, one tap out.</div>' }) +
+    '<button class="btn primary full" style="margin-top:14px" data-act="putIn"' + (dataLoaded ? '' : ' disabled') + '>Put in ' + esc(c.usual.name) + '</button></div>' + baselineCard(c);
 }
 
 function viewNow(c) {
   if (!entries.length) return viewFirstRun(c);
   if (c.after) return viewAftercare(c);
   const sub = c.plan ? 'Plan week ' + c.plan.week : c.base.complete ? 'Baseline ready' : 'Baseline day ' + c.base.day + ' of 7';
-  return headerNow(fmtDay(c.now) + ' · ' + fmtTime(c.now), sub) + pouchCard(c) + doseNote(c) + backupCard(c) + (c.plan ? '' : baselineCard(c)) + weekStrip(c) + nicotineCard(c) +
+  return headerNow(fmtDay(c.now) + ' · ' + fmtTime(c.now), sub) + pouchCard(c) + doseNote(c) + backupCard(c) + (c.plan ? '' : baselineCard(c)) + weekStrip(c) +
     (c.plan ? planCard(c) : '') +
     '<div class="row section"><div class="label">Today\'s log</div><div class="small">' +
     (c.todayStats.gaps.length ? 'Longest gap ' + fmtMin(Math.max(...c.todayStats.gaps)) : '') +
     (pricesKnown(settings) ? ' · ' + fmtMoney(c.todayStats.spend) : '') + '</div></div>' +
     logList(c.todayStats.list, c);
+}
+
+// ---- The tail ----
+// The app's own picture, from the logo's fade: the nicotine in you, leaving. It runs round a
+// 12-hour clock from the time now. Its width is the estimated level at that moment, so it
+// thins as the level halves, and it ends where the level reaches close to none. It rises
+// in white while a pouch is releasing and falls in mint. It assumes no more pouches, and says so.
+const TAIL = { size: 340, mid: 170, inner: 112, rim: 153, perNg: 1.4, maxW: 36, reach: 11.75 * HOUR };
+const TAIL_FADE = [[0, [125, 247, 200]], [0.4, [94, 224, 176]], [0.75, [30, 184, 137]], [1, [12, 112, 83]]];
+
+function tailColour(t) {
+  let i = 1;
+  while (i < TAIL_FADE.length - 1 && t > TAIL_FADE[i][0]) i++;
+  const [t0, a] = TAIL_FADE[i - 1], [t1, b] = TAIL_FADE[i], k = clamp((t - t0) / (t1 - t0), 0, 1);
+  return 'rgb(' + a.map((v, n) => Math.round(v + (b[n] - v) * k)).join(' ') + ')';
+}
+function tailAngle(ts) {
+  const d = new Date(ts);
+  return (d.getHours() % 12 + d.getMinutes() / 60 + d.getSeconds() / 3600) / 12 * 2 * Math.PI;
+}
+function tailPoint(r, a) { return (TAIL.mid + r * Math.sin(a)).toFixed(1) + ' ' + (TAIL.mid - r * Math.cos(a)).toFixed(1); }
+function tailArc(r, a0, a1) {
+  const sweep = a1 - a0;
+  if (sweep >= 2 * Math.PI - 0.01) return 'M' + tailPoint(r, 0) + 'A' + r + ' ' + r + ' 0 1 1 ' + tailPoint(r, Math.PI) + 'A' + r + ' ' + r + ' 0 1 1 ' + tailPoint(r, 0);
+  return 'M' + tailPoint(r, a0) + 'A' + r + ' ' + r + ' 0 ' + (sweep > Math.PI ? 1 : 0) + ' 1 ' + tailPoint(r, a1);
+}
+
+// The level from now on, or from the pouch going in, and the times it passes the two marks.
+function tailData(c) {
+  const base = projected(c), head = c.active ? c.active.inTs : c.now;
+  const series = levelSeries(base, head, head + 36 * HOUR, c.now, settings);
+  const cur = levelNow(base, c.now, 'mid');
+  let peak = 0;
+  series.forEach((p, i) => { if (p[1] > series[peak][1]) peak = i; });
+  const after = series.slice(peak).filter(p => p[0] >= c.now);
+  const below = lim => { const p = after.find(q => q[1] < lim); return p ? p[0] : null; };
+  const next = series.find(p => p[0] > c.now);
+  return { head, series, cur, peak, rising: !!next && next[1] > cur + 0.01, lowTs: cur >= LOW_NGML || (c.active && series[peak][1] >= LOW_NGML) ? below(LOW_NGML) : null, clearTs: below(0.5) };
+}
+
+function tailDial(c, opt) {
+  const { size, mid, inner, rim, perNg, maxW, reach } = TAIL, d = tailData(c);
+  const width = v => clamp(v * perNg, 1.5, maxW);
+  const key = (opt.empty ? 'e' : c.after ? 'a' : c.active ? 'i' + c.active.inTs : 'o' + (entries.at(-1) || {}).outTs);
+  const animate = ui.tailKey !== key;
+  ui.tailKey = key;
+  const pts = d.series.filter(p => p[0] <= d.head + reach && (p[0] <= (d.clearTs || Infinity) || p[0] <= c.now));
+  const a0 = tailAngle(d.head), angleOf = ts => a0 + (ts - d.head) / (12 * HOUR) * 2 * Math.PI;
+  let tail = '', glow = '';
+  const showTail = !opt.empty && pts.length > 1 && (c.active || d.cur >= 0.5);
+  if (showTail) {
+    const fall0 = d.series[d.peak][0], fall1 = pts.at(-1)[0];
+    const band = run => 'M' + run.map(p => tailPoint(inner + width(p[1]), angleOf(p[0]))).concat(run.map(p => tailPoint(inner, angleOf(p[0]))).reverse()).join('L') + 'Z';
+    const rise = pts.slice(0, Math.max(0, pts.findIndex(p => p[0] === fall0)) + 1);
+    if (rise.length > 1) tail += '<path d="' + band(rise) + '" fill="var(--text)"/>';
+    const fall = pts.slice(Math.max(0, rise.length - 1));
+    fall.slice(1).forEach((p, i) => {
+      const q = fall[i], a = angleOf(q[0]), b = angleOf(p[0]) + 0.012;
+      const shape = 'M' + tailPoint(inner, a) + 'L' + tailPoint(inner + width(q[1]), a) + 'L' + tailPoint(inner + width(p[1]), b) + 'L' + tailPoint(inner, b) + 'Z';
+      const fade = clamp((fall1 - p[0]) / (0.2 * (fall1 - fall0)), 0.15, 1);
+      tail += '<path d="' + shape + '" fill="' + tailColour((p[0] - fall0) / Math.max(1, fall1 - fall0)) + '"' + (fade < 1 ? ' opacity="' + fade.toFixed(2) + '"' : '') + (animate ? ' style="animation-delay:' + (i * 5) + 'ms"' : '') + '/>';
+    });
+    const out = pts.map(p => tailPoint(inner + width(p[1]), angleOf(p[0]))), back = pts.map(p => tailPoint(inner, angleOf(p[0]))).reverse();
+    glow = '<svg class="dial-glow" viewBox="0 0 ' + size + ' ' + size + '" aria-hidden="true"><path d="M' + out.concat(back).join('L') + 'Z"/></svg>';
+  } else if (opt.empty) {
+    tail = '<circle class="dial-rim" cx="' + mid + '" cy="' + mid + '" r="' + (inner + 1) + '"/>';
+  } else {
+    // Close to none: the tail has run out, and only the thin ring is left.
+    tail = '<circle class="dial-clear" cx="' + mid + '" cy="' + mid + '" r="' + (inner + 1) + '"/>';
+    glow = '<svg class="dial-glow" viewBox="0 0 ' + size + ' ' + size + '" aria-hidden="true"><circle cx="' + mid + '" cy="' + mid + '" r="' + (inner + 2) + '" fill="none" stroke-width="14"/></svg>';
+  }
+  let ticks = '';
+  for (let h = 0; h < 12; h++) {
+    const a = h / 12 * 2 * Math.PI, major = h % 3 === 0;
+    if (major) ticks += '<text class="dial-hour" x="' + (mid + 163 * Math.sin(a)).toFixed(1) + '" y="' + (mid - 163 * Math.cos(a) + 4).toFixed(1) + '">' + (h || 12) + '</text>';
+    else ticks += '<path class="dial-tick" d="M' + tailPoint(rim + 6, a) + 'L' + tailPoint(rim + 11, a) + '"/>';
+  }
+  // The clock you are on: the gap you are waiting out, or the time this pouch has been in.
+  let line = '';
+  if (opt.rim) {
+    const from = tailAngle(opt.rim.from), to = from + Math.min((opt.rim.to - opt.rim.from) / (12 * HOUR), 0.99) * 2 * Math.PI, at = from + clamp((c.now - opt.rim.from) / (12 * HOUR), 0, 0.99) * 2 * Math.PI;
+    line = '<path class="dial-rim" d="' + tailArc(rim, from, to) + '"/>' + '<path class="dial-rim on" style="stroke:' + opt.rim.colour + '" d="' + tailArc(rim, from, Math.max(from + 0.01, opt.rim.past ? at : Math.min(at, to))) + '"/>';
+  }
+  const hand = !showTail || c.active ? '' : '<path class="dial-now" d="M' + tailPoint(inner - 5, tailAngle(c.now)) + 'L' + tailPoint(inner + maxW + 1, tailAngle(c.now)) + '"/>';
+  return '<div class="dial">' + glow + '<svg class="dial-face' + (animate ? ' draw' : '') + '" viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="' + esc(opt.label || 'The nicotine in you, leaving') + '">' + ticks + line + tail + hand + '</svg>' +
+    '<div class="dial-center">' + opt.center + '</div>' + (opt.corners && showTail ? tailCorners(d) : '') + '</div>';
+}
+
+// The two times the tail passes, in the dial's corners, and what they assume, underneath.
+function tailCorners(d) {
+  const mark = (side, text, ts) => ts ? '<div class="dial-mark ' + side + '"><span>' + text + '</span><b>' + fmtTime(ts) + '</b></div>' : '';
+  return mark('l', 'Below ' + LOW_NGML + ' ng/mL', d.lowTs) + mark('r', 'Close to none', d.clearTs);
+}
+function tailWords(c) {
+  const d = tailData(c), usual = usualLevel(entries, settings, c.now);
+  if (d.cur < 0.5 && !c.active) return 'Close to none in your blood.';
+  const state = [d.rising ? 'Rising.' : null, usual ? vsUsual(d.cur, usual) + '.' : null].filter(Boolean).join(' ');
+  return (state ? state + ' ' : '') + 'Times are an estimate, if ' + (c.active ? 'this is' : 'that was') + ' the last one.';
+}
+function tailLevel(c) {
+  const cur = tailData(c).cur;
+  return cur < 0.5 ? 'Close to none' : 'About ' + fmtNg(cur) + ' ng/mL';
+}
+function tailLink(c, dial) {
+  return '<a class="dial-link" href="#nicotine">' + dial + '<div class="dial-words"><span>' + esc(tailWords(c)) + '</span>' + ICON_NEXT + '</div></a>';
 }
 
 function doseNote(c) {
@@ -165,7 +247,7 @@ function doseNote(c) {
 // The number is the day's pouches, amber when over target. Days before logging began are blank.
 function weekStrip(c) {
   const first = entries.length ? dayStart(entries[0].inTs) : null;
-  let s = '<div class="week">';
+  let s = '<div class="card week-card"><div class="week">';
   for (let i = 6; i >= 0; i--) {
     const d = addDays(c.today, -i), st = dayStats(entries, settings, d, c.now);
     const t = c.plan && d >= c.plan.start ? targetOn(c.plan, d) : null;
@@ -176,38 +258,38 @@ function weekStrip(c) {
     const hours = tracked ? hoursBelow(levelSeries(entries, d, Math.min(addDays(d, 1), c.now), c.now, settings), LOW_NGML) : 0;
     const label = new Date(d).toLocaleDateString('en-GB', { weekday: 'short' })[0];
     s += '<button data-act="openDay" data-day="' + d + '" class="' + (i === 0 ? 'today' : '') + '" aria-label="' + esc(fmtDay(d)) + ', ' + st.count + ' pouches' + (over ? ', over target' : '') + (tracked ? ', ' + fmtMin(hours * 60) + ' below ' + LOW_NGML + ' ng/mL' : '') + '">' +
-      '<span class="dayring">' + ring(hours / 24, '#5EE0B0', 36, 2.4) + (tracked ? '<span class="daynum"' + (over ? ' style="color:var(--warn)"' : '') + '>' + st.count + '</span>' : '') + '</span>' + label + '</button>';
+      '<span class="dayring">' + ring(hours / 24, 'var(--mint-hot)', 36, 2.8) + (tracked ? '<span class="daynum"' + (over ? ' style="color:var(--warn)"' : '') + '>' + st.count + '</span>' : '') + '</span>' + label + '</button>';
   }
-  return s + '</div>' + (first === null ? '' : '<div class="small" style="text-align:center;margin-top:-6px">Ring: hours below ' + LOW_NGML + ' ng/mL. Number: pouches.</div>');
+  return s + '</div>' + (first === null ? '' : '<div class="small" style="text-align:center;margin-top:6px">Ring: hours below ' + LOW_NGML + ' ng/mL. Number: pouches.</div>') + '</div>';
 }
 
 function pouchCard(c) {
+  const level = '<div class="dial-level">' + esc(tailLevel(c)) + '</div>';
   if (c.active) {
-    const p = productFor(c.active, settings), el = (c.now - c.active.inTs) / MIN;
-    return '<div class="hero"><div class="row"><div class="row" style="gap:8px"><span style="width:8px;height:8px;border-radius:4px;background:var(--text)"></span><span class="label" style="color:var(--text)">Pouch in</span></div>' +
-      '<div class="small">' + esc(p.name) + ' · ' + fmtTime(c.active.inTs) + '</div></div>' +
-      '<div class="hero-num" style="margin-top:10px">' + fmtMin(el) + '</div><div class="body" style="margin-top:4px">of your usual ' + c.usualMin + 'm</div>' +
-      '<div class="track" style="margin-top:12px"><div style="width:' + Math.min(100, el / c.usualMin * 100) + '%;background:' + (el > c.usualMin * 2 ? 'var(--warn)' : 'var(--text)') + '"></div></div>' +
+    const el = (c.now - c.active.inTs) / MIN, long = el > c.usualMin * 2;
+    const center = '<div class="row dial-state" style="gap:6px"><span style="width:8px;height:8px;border-radius:4px;background:var(--text)"></span><span class="label" style="color:var(--text)">Pouch in</span></div>' +
+      '<div class="hero-num">' + fmtMin(el) + '</div><div class="small">of your usual ' + c.usualMin + 'm</div>' + level;
+    const dial = tailDial(c, { center, corners: true, label: 'The nicotine in you, rising with this pouch and then falling', rim: { from: c.active.inTs, to: c.active.inTs + (long ? el : c.usualMin) * MIN, colour: long ? 'var(--warn)' : 'var(--text)' } });
+    return '<div class="hero">' + tailLink(c, dial) +
       coachLine(c) +
-      '<div class="row" style="margin-top:14px"><button class="btn primary flex" data-act="takeOut"' + (dataLoaded ? '' : ' disabled') + '>Take out</button>' +
+      '<div class="row" style="margin-top:12px"><button class="btn primary flex" data-act="takeOut"' + (dataLoaded ? '' : ' disabled') + '>Take out</button>' +
       '<button class="btn outline" data-act="openEdit" data-in="' + c.active.inTs + '">Edit</button></div>' + longestLine(c) + '</div>';
   }
   const last = [...entries].reverse().find(e => e.outTs);
   const since = last ? fmtMin((c.now - last.outTs) / MIN) : '–';
-  // Fills while you wait, so the thing that grows here is time away from nicotine.
-  // Hidden from the target on: a full ring would read as good news when the day's plan is used up.
+  // The gap fills while you wait, so the thing that grows here is time away from nicotine.
+  // Hidden from the target on: a filled rim would read as good news when the day's plan is used up.
   const reached = c.plan && (c.plan.mode === 'count' ? c.todayStats.count >= c.plan.targets.count : c.todayStats.mg >= c.plan.targets.mg);
-  let gapRing = '';
+  let rim = null, label = 'The nicotine in you, leaving';
   if (c.plan && last && !reached) {
     const gap = c.plan.targets.gap * MIN, left = last.outTs + gap - c.now;
-    gapRing = '<div style="position:relative;width:60px;height:60px;flex:none" role="img" aria-label="' + (left > 0 ? esc(fmtMin(left / MIN)) + ' of this week\'s gap to go' : 'This week\'s gap has passed') + '">' + ring((c.now - last.outTs) / gap, '#5EE0B0', 60, 2.4) +
-      (left > 0 ? '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums">' + fmtMin(left / MIN) + '</div>' : '') + '</div>';
+    if (left > 0) { rim = { from: last.outTs, to: last.outTs + gap, colour: 'var(--mint-hot)' }; label += '. ' + fmtMin(left / MIN) + ' of this week\'s gap to go'; }
   }
-  return '<div class="hero"><div class="row" style="align-items:flex-start"><div><div class="label">No pouch in</div>' +
-    '<div class="hero-num" style="margin-top:10px">' + since + '</div><div class="body" style="margin-top:4px">since the last one</div></div>' + gapRing + '</div>' +
+  const center = '<div class="label dial-state">No pouch in</div><div class="hero-num">' + since + '</div><div class="small">since the last one</div>' + level;
+  return '<div class="hero">' + tailLink(c, tailDial(c, { center, corners: true, label, rim })) +
     coachLine(c) +
-    '<div class="stack" style="margin-top:14px"><button class="btn primary full" data-act="putIn"' + (dataLoaded ? '' : ' disabled') + '>Put in ' + esc(c.usual.name) + '</button>' +
-    '<button class="btn outline accent-line full" data-act="openCraving">I\'m craving</button></div>' + longestLine(c) + '</div>';
+    '<div class="row" style="margin-top:12px"><button class="btn primary log-btn" data-act="putIn"' + (dataLoaded ? '' : ' disabled') + '><span>Put in</span><span class="log-sub">' + esc(c.usual.name) + '</span></button>' +
+    '<button class="btn outline accent-line craving-btn" data-act="openCraving">I\'m craving</button></div>' + longestLine(c) + '</div>';
 }
 
 function baselineCard(c) {
@@ -253,19 +335,6 @@ function inYourBody(ng, rising) {
   return 'Falling, halving about every 2 hours.' + rec + high;
 }
 
-function nicotineCard(c) {
-  const from = c.today + 6 * HOUR, to = addDays(c.today, 1);
-  const base = projected(c);
-  const series = levelSeries(base, from, to, c.now, settings);
-  const cur = levelNow(base, c.now, 'mid');
-  const usual = usualLevel(entries, settings, c.now);
-  const state = cur < 0.5 ? 'Close to none.' : (c.active ? 'Rising. ' : 'Falling. ') + (usual ? vsUsual(cur, usual) + '.' : '');
-  return '<a class="card" href="#nicotine"><div class="row"><div class="label">Nicotine in you</div><span class="tag-chip">Estimate</span></div>' +
-    '<div class="num" style="margin-top:6px">About ' + fmtNg(cur) + ' ng/mL</div>' +
-    '<div class="body" style="margin-top:2px">' + state + '</div>' +
-    '<div style="margin-top:10px">' + curveSvg(series, c.now, { w: 310, h: 56, low: LOW_NGML }) + '</div></a>';
-}
-
 // Pouches as one tick each: white up to the target, amber past it. Mg as a plain bar.
 function planCard(c) {
   const t = c.plan.targets, n = c.todayStats.count, mg = c.todayStats.mg;
@@ -280,13 +349,15 @@ function planCard(c) {
     '</div></a>';
 }
 
-// The coach's sentence, part of the status block so it is seen on opening. The reason is one tap away.
+// The coach's sentence, on the one solid colour on the page: mint, or amber when over.
+// It is part of the status block so it is seen on opening. The reason is one tap away.
 function coachLine(c) {
   if (!c.tip) return '';
-  return '<div style="margin-top:14px"><div class="strong" style="font-size:20px;line-height:1.3">' + esc(c.tip.title) + '</div>' +
-    '<div class="body" style="margin-top:4px;color:var(--soft)">' + esc(c.tip.benefit) + '</div>' +
-    (ui.coachOpen ? '<div class="body" style="margin-top:8px">' + esc(c.tip.why) + '</div>' : '') +
-    '<div class="row" style="justify-content:flex-start;gap:16px"><button class="linkish" data-act="coachWhy" aria-expanded="' + !!ui.coachOpen + '">' + (ui.coachOpen ? 'Less' : 'Why') + '</button><a class="linkish" href="#whatif">What if</a><a class="linkish" href="#plan">See plan</a></div></div>';
+  const over = !c.active && c.plan && (c.plan.mode === 'count' ? c.todayStats.count > c.plan.targets.count : c.todayStats.mg > c.plan.targets.mg);
+  return '<div class="coach-tile' + (over ? ' over' : '') + '"><button class="coach-main" data-act="coachWhy" aria-expanded="' + !!ui.coachOpen + '"><span class="coach-title">' + esc(c.tip.title) + '</span>' +
+    '<span class="coach-benefit">' + esc(c.tip.benefit) + '</span>' +
+    '<span class="coach-why">' + (ui.coachOpen ? 'Less' : 'Why') + chevron(ui.coachOpen) + '</span></button>' +
+    (ui.coachOpen ? '<div class="coach-more">' + esc(c.tip.why) + ' <a href="#whatif">What if</a></div>' : '') + '</div>';
 }
 
 // A fact that outlasts a slip: shown once a stretch of a day or more exists.
@@ -334,9 +405,9 @@ function viewAftercare(c) {
   const maxC = Math.max(1, ...bars);
   const stat = (l, v, s) => '<div class="card" style="padding:12px 14px"><div class="label">' + l + '</div><div class="num" style="margin-top:4px">' + v + '</div><div class="small">' + s + '</div></div>';
   const marker = settings.confirmations.find(x => x.fromTs === a.lastOut && !x.approx);
-  return '<div class="row" style="align-items:flex-start"><div><div class="hero-num">Day ' + a.day + '</div>' +
-    '<div class="sub" style="margin-top:6px">Nicotine-free. Last pouch ' + fmtDay(a.lastOut) + ', ' + fmtTime(a.lastOut) + '</div>' +
-    (marker ? '<div class="sub">You confirmed it on ' + fmtDay(marker.at) + '.</div>' : '') + '</div><a class="avatar" href="#profile" aria-label="Profile">J</a></div>' +
+  const center = '<div class="label dial-state" style="color:var(--mint-hot)">Nicotine-free</div><div class="hero-num">Day ' + a.day + '</div><div class="small">since your last pouch</div>';
+  return headerNow(fmtDay(c.now) + ' · ' + fmtTime(c.now), 'Aftercare') + '<div class="hero">' + tailDial(c, { center, label: 'The nicotine has run out: only a thin ring is left' }) +
+    '<div class="dial-words" style="justify-content:center;text-align:center"><span>Last pouch ' + esc(fmtDay(a.lastOut)) + ', ' + fmtTime(a.lastOut) + '.' + (marker ? ' You confirmed it on ' + esc(fmtDay(marker.at)) + '.' : '') + '</span></div></div>' +
     '<button class="btn accent full" data-act="openCraving">I\'m craving</button>' +
     '<div class="grid2">' +
     stat('Not spent', pricesKnown(settings) ? fmtMoney(a.notSpent) : '–', pricesKnown(settings) ? 'At your previous rate' : 'Add tin prices in Profile') +
@@ -1359,6 +1430,7 @@ function route() { const r = location.hash.slice(1); return VIEWS[r] ? r : 'now'
 function render() {
   const r = route(), c = context();
   $view.innerHTML = VIEWS[r](c);
+  document.body.dataset.mood = r !== 'now' ? 'calm' : c.active ? 'in' : c.after ? 'free' : c.plan && (c.plan.mode === 'count' ? c.todayStats.count > c.plan.targets.count : c.todayStats.mg > c.plan.targets.mg) ? 'over' : 'away';
   if (r === 'nicotine') showReading();
   $tabs.querySelectorAll('[data-tab]').forEach(a => {
     a.classList.toggle('on', a.dataset.tab === r);
