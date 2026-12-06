@@ -32,6 +32,28 @@ and the fade home. So:
 > camera movement, camera shake, zoom, dolly, pan, colour cast, warm tones, coloured background, dark background,
 > visible horizon line, harsh shadows, reflections of studio equipment, bounce, wobble, cartoon, illustration, 3D render look
 
+
+## Settings for Higgsfield (checked against your account's model list)
+
+Your workspace has **10 credits on the free plan**. Video costs credits per generation, so spend them on the
+riskiest clip first (clip 2, the kick) at a low resolution, and only upscale or generate the others once it works.
+For every clip: **audio off** (the app has its own sound), **aspect ratio 9:16**.
+
+| Clip | Model | Media to upload | Settings |
+|---|---|---|---|
+| 2. Kick (do first) | **FLUX 3 Video** | start_image `kick-keyframes/kick-00-lid.png`; image_references (in order) `kick-01-tilt-45.png`, `kick-02-wall-90.png`, `kick-03-base-180.png`; end_image `kick-04-wall-270.png` | 5 s, 720p, generate_audio off |
+| 1. Rest loop | **MAGI-2** | start_image and end_image both `start-frame-rest.png` (same frame at both ends makes it loop) | 5 s, generate_audio off, set a seed so you can repeat it |
+| 3. Rot | **FLUX 3 Video** (or MAGI-2) | start_image `start-frame-rest.png`; end_image `start-frame-rotted.png` | 5 s, 720p, generate_audio off |
+
+Why these models: FLUX 3 Video is the only one listed that takes **in-between keyframes**, which pins the flip's
+rotation direction, axis and path to the prototype's exact frames, where video models usually go wrong.
+MAGI-2 takes a first and last frame, which is all the loop and the rot need.
+
+**About the kick keyframes:** they are rendered from the prototype at 0 s, 0.48 s (45 degrees), 0.72 s (90 degrees),
+1.10 s (180 degrees) and 1.4 s (270 degrees). The prototype draws the tub's side wall in grey bands; add this line
+to the kick prompt: *"The side wall is the same smooth white plastic as the lid; ignore the grey banding in the
+reference frames."*
+
 ---
 
 ## Clip 1: the tub at rest (idle loop)
