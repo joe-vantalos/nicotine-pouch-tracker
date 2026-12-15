@@ -97,6 +97,8 @@ function withDefaults(s, entries) {
     checkins: s.checkins !== false,
     confirmations: Array.isArray(s.confirmations) ? s.confirmations : [],
     stillInDismissed: typeof s.stillInDismissed === 'number' ? s.stillInDismissed : null,
+    stillInSnoozeUntil: typeof s.stillInSnoozeUntil === 'number' ? s.stillInSnoozeUntil : null,
+    checkinSnoozeUntil: typeof s.checkinSnoozeUntil === 'number' ? s.checkinSnoozeUntil : null,
     lastBackupTs: typeof s.lastBackupTs === 'number' ? s.lastBackupTs : null,
     backupSnoozeTs: typeof s.backupSnoozeTs === 'number' ? s.backupSnoozeTs : null
   };

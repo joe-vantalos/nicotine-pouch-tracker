@@ -9,6 +9,7 @@ let dataLoaded = false;
 let overlay = null;    // the open sheet or panel, with its form state
 let ui = { range: 'week', scoreOpen: 0, phaseOpen: null, readTs: null, learnOpen: 'level', zoom: 24, bodyOpen: 'brain', pick: 'none' };
 let toastTimer = null, cravingTimer = null;
+let lastTrigger = null, opener = null;   // the control that opened a sheet, so focus can return to it
 let statusText = { text: 'loading...', error: false };
 
 const $view = document.getElementById('view');
@@ -44,11 +45,11 @@ function persist() {
 function snapshot() { return JSON.stringify({ entries, settings, cravings }); }
 function restore(snap) { const s = JSON.parse(snap); entries = s.entries; settings = s.settings; cravings = s.cravings; persist(); render(); }
 
-function toast(text, undoSnap) {
+function toast(text, undoSnap, ms) {
   clearTimeout(toastTimer);
   $toast.innerHTML = '<div class="toast"><span>' + esc(text) + '</span>' + (undoSnap ? '<button data-act="undo">Undo</button>' : '') + '</div>';
   $toast.dataset.snap = undoSnap || '';
-  toastTimer = setTimeout(() => { $toast.innerHTML = ''; }, 6000);
+  toastTimer = setTimeout(() => { $toast.innerHTML = ''; }, ms || 6000);
 }
 
 function ring(frac, color, size, stroke) {
@@ -761,17 +762,97 @@ function sheetHead(title, sub) {
     (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '</div>' + closeBtn() + '</div>';
 }
 function sheet(head, body, foot) {
-  return '<div class="sheet" role="dialog" aria-modal="true" aria-label="' + esc(head.title) + '">' + sheetHead(head.title, head.sub) + body + (foot ? '<div class="foot">' + foot + '</div>' : '') + '</div>';
+  return '<div class="sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="' + esc(head.title) + '">' + sheetHead(head.title, head.sub) + body +
+    (foot ? '<div class="foot">' + fieldErr('form') + foot + '</div>' : '') + '</div>';
 }
 
+// ---- Errors, kept in the sheet next to the field they belong to ----
+// overlay.errs maps a field key to its message. It is worked out from the current values every
+// time the sheet is drawn, so a message appears as soon as a value is wrong and goes when it is fixed.
+function errOf(key) { return (overlay && overlay.errs && overlay.errs[key]) || ''; }
+function fieldErr(key) { const t = errOf(key); return t ? '<div class="field-err" id="err-' + key + '" role="alert">' + esc(t) + '</div>' : ''; }
+function fieldAttr(id, key) { return ' id="' + id + '"' + (errOf(key) ? ' aria-invalid="true" aria-describedby="err-' + key + '"' : ''); }
+function nowInput() { return toLocalInput(Date.now()); }   // the latest time a past-time picker may take
+
+function productErrs(o) {
+  const errs = {};
+  if (!String(o.name || '').trim()) errs.name = 'Enter a name.';
+  const mg = Number(o.mg);
+  if (o.mg === '' || o.mg === null || o.mg === undefined || isNaN(mg) || mg < 0) errs.mg = 'Enter a strength in mg, 0 or more.';
+  if (!(Number(o.perTin) > 0)) errs.perTin = 'Enter pouches per tin, at least 1.';
+  return errs;
+}
+function validate(o, c) {
+  const errs = {}, now = Date.now();
+  if (o.type === 'log' && o.when === 'earlier' && o.stage !== 'saved') {
+    const inTs = loggedInTs(o);
+    if (o.exact && isNaN(inTs)) errs.inTs = 'Pick a date and time.';
+    else if (o.exact && inTs > now) errs.inTs = 'The time it went in must be in the past.';
+    if (o.dur === -1 && c.active) errs.dur = 'A pouch is already in, so this one cannot also be still in. Choose a time in mouth.';
+  } else if (o.type === 'edit') {
+    if (o.inTs === null || isNaN(o.inTs)) errs.inTs = 'Pick a date and time.';
+    else if (o.inTs > now) errs.inTs = 'The in time must be in the past.';
+    if (o.outTs) {
+      if (o.outTs < o.inTs) errs.outTs = 'Out is before in. Set an out time after the in time.';
+      else if (o.outTs > now) errs.outTs = 'The out time must be in the past.';
+    } else if (entries.some(x => x.outTs === null && x.inTs !== o.ref)) {
+      errs.outTs = 'Another pouch is already in. Set an out time, or take that one out first.';
+    }
+  } else if (o.type === 'stillIn' && c.active) {
+    if (o.outTs === null || isNaN(o.outTs)) errs.outTs = 'Pick a date and time.';
+    else if (o.outTs < c.active.inTs || o.outTs > now) errs.outTs = 'Pick a time between ' + fmtTime(c.active.inTs) + ' and now.';
+  } else if (o.type === 'product' && o.showErrs) {
+    Object.assign(errs, productErrs(o));
+  }
+  if (o.formErr) errs.form = o.formErr;
+  return errs;
+}
+function hasErr(keys) { return keys.some(k => errOf(k)); }
+// A save that could not be written: say so in the sheet, and put the data back as it was.
+function formFail(text) { overlay.formErr = text; renderOverlay(); }
+function revert(snap) { const s = JSON.parse(snap); entries = s.entries; settings = s.settings; cravings = s.cravings; }
+// Any change to a form counts as work worth keeping: a tap outside no longer throws it away.
+function touch() { if (overlay) { overlay.dirty = true; overlay.formErr = null; } }
+
+// ---- Focus ----
+// A control is found again after a redraw by its data-* attributes.
+function selectorFor(el) {
+  if (!el || !el.getAttributeNames) return null;
+  const attrs = el.getAttributeNames().filter(n => n.startsWith('data-') && n !== 'data-snap')
+    .map(n => '[' + n + '="' + el.getAttribute(n).replace(/["\\]/g, '\\$&') + '"]');
+  return attrs.length ? el.tagName.toLowerCase() + attrs.join('') : (el.id ? '#' + el.id : null);
+}
+const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+function restoreFocus() {
+  const sel = opener; opener = null;
+  const el = sel && document.querySelector(sel);
+  if (el) el.focus({ preventScroll: true });
+}
+
+let drawnKey = '';
 function renderOverlay() {
-  if (!overlay) { $overlay.innerHTML = ''; return; }
+  const sheetBefore = $overlay.querySelector('.sheet');
+  const active = document.activeElement, keep = active && $overlay.contains(active) ? selectorFor(active) : null;
+  const scroll = sheetBefore ? sheetBefore.scrollTop : 0;
+  if (!overlay) { $overlay.innerHTML = ''; $view.inert = false; $tabs.inert = false; drawnKey = ''; return; }
   const c = context();
+  overlay.errs = validate(overlay, c);
   const body = {
     log: overlayLog, edit: overlayEdit, craving: overlayCraving, stillIn: overlayStillIn,
     hadNone: overlayHadNone, day: overlayDay, product: overlayProduct
   }[overlay.type](c);
   $overlay.innerHTML = '<div class="scrim" data-act="scrim">' + body + '</div>';
+  // The page behind is out of reach for keyboard and screen reader while a sheet is open.
+  $view.inert = true; $tabs.inert = true;
+  const sheetEl = $overlay.querySelector('.sheet'), key = overlay.type + ':' + (overlay.stage || '');
+  if (sheetEl) {
+    if (key === drawnKey) sheetEl.scrollTop = scroll;
+    const target = (keep && $overlay.querySelector(keep)) || sheetEl;
+    target.focus({ preventScroll: true });
+    const err = sheetEl.querySelector('.field-err');
+    if (err) err.scrollIntoView({ block: 'nearest' });
+  }
+  drawnKey = key;
 }
 
 // With one product there is nothing to choose, so nothing is shown.
@@ -804,6 +885,7 @@ function overlayLog(c) {
   const durs = [[c.usualMin, 'Usual ' + c.usualMin + 'm'], [20, '20m'], [45, '45m'], [-1, 'Still in']];
   const blocked = o.when === 'now' && c.active;
   const inTs = loggedInTs(o), ready = o.when === 'now' || !isNaN(inTs);
+  const bad = hasErr(['inTs', 'dur']);
   const four = '<div class="grid2" style="grid-template-columns:repeat(4,1fr)">';
   const body =
     (settings.products.length > 1 ? '<div class="label">Product</div>' + productChoices(p.id) : '') +
@@ -812,14 +894,14 @@ function overlayLog(c) {
     (o.when === 'now' ? '<div class="body">' + (blocked ? 'A pouch is already in. Take it out first, or log this one as earlier.' : 'Starts the timer now. You take it out from the Now screen.') + '</div>'
       : '<div class="label">It went in</div>' + four +
         AGO_CHOICES.map(a => '<button class="choice dur' + (!o.exact && o.ago === a[0] ? ' on' : '') + '" data-act="ago" data-m="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
-        (o.exact ? '<div class="field"><div class="label">In</div><input type="datetime-local" id="logIn" value="' + toLocalInput(o.inTs) + '" data-bind="inTs"></div>'
+        (o.exact ? '<div class="field"><label class="label" for="logIn">In</label><input type="datetime-local"' + fieldAttr('logIn', 'inTs') + ' max="' + nowInput() + '" value="' + toLocalInput(o.inTs) + '" data-bind="inTs"></div>' + fieldErr('inTs')
                  : '<button class="link-btn" data-act="exactTime">Set exact time</button>') +
         '<div class="label">Time in mouth</div>' + four +
-        durs.map(d => '<button class="choice dur' + (o.dur === d[0] ? ' on' : '') + '" data-act="dur" data-d="' + d[0] + '">' + d[1] + '</button>').join('') + '</div>' +
-        '<div class="field"><div class="label">Or minutes in</div><input type="number" min="1" max="600" id="logDur" value="' + (o.dur > 0 ? o.dur : '') + '" placeholder="min" data-bind="dur" style="width:90px"></div>') +
+        durs.map(d => '<button class="choice dur' + (o.dur === d[0] ? ' on' : '') + '" data-act="dur" data-d="' + d[0] + '">' + d[1] + '</button>').join('') + '</div>' + fieldErr('dur') +
+        '<div class="field"><label class="label" for="logDur">Or minutes in</label><input type="number" min="1" max="600" id="logDur" value="' + (o.dur > 0 ? o.dur : '') + '" placeholder="min" data-bind="dur" style="width:90px"></div>') +
     '<div class="label">Why now? (optional)</div>' + tagChoices(o.tag);
   const label = o.when === 'now' ? 'Put in ' + esc(p.name) + ' now' : ready ? 'Save ' + esc(p.name) + ', ' + fmtTime(inTs) : 'Choose when it went in';
-  return sheet(head, body, '<button class="btn primary full" data-act="saveLog"' + (blocked || !ready ? ' disabled' : '') + '>' + label + '</button>');
+  return sheet(head, body, '<button class="btn primary full" data-act="saveLog"' + (blocked || !ready || bad ? ' disabled' : '') + '>' + label + '</button>');
 }
 
 function overlayEdit(c) {
@@ -827,11 +909,13 @@ function overlayEdit(c) {
   const dur = o.outTs ? Math.round((o.outTs - o.inTs) / MIN) : null;
   return sheet({ title: 'Edit pouch', sub: fmtDay(o.inTs) },
     productChoices(o.productId) +
-    '<div class="field"><div class="label">In</div><input type="datetime-local" value="' + toLocalInput(o.inTs) + '" data-bind="inTs"></div>' +
-    '<div class="field"><div class="label">Out</div><input type="datetime-local" value="' + (o.outTs ? toLocalInput(o.outTs) : '') + '" data-bind="outTs"></div>' +
+    '<div class="field"><label class="label" for="edIn">In</label><input type="datetime-local"' + fieldAttr('edIn', 'inTs') + ' max="' + nowInput() + '" value="' + toLocalInput(o.inTs) + '" data-bind="inTs"></div>' + fieldErr('inTs') +
+    '<div class="field"><label class="label" for="edOut">Out</label><input type="datetime-local"' + fieldAttr('edOut', 'outTs') + ' max="' + nowInput() + '" value="' + (o.outTs ? toLocalInput(o.outTs) : '') + '" data-bind="outTs"></div>' + fieldErr('outTs') +
+    '<div class="row"><span class="small">Leave Out empty if it is still in.</span>' +
+    (o.outTs ? '<button class="link-btn" data-act="outClear">Mark still in</button>' : '<button class="link-btn" data-act="outNow">Set to now</button>') + '</div>' +
     '<div class="row body"><span>In for</span><span style="color:var(--text)">' + (dur === null ? 'still in' : dur < 0 ? 'out is before in' : fmtMin(dur)) + '</span></div>' +
     '<div class="label">Why (optional)</div>' + tagChoices(o.tag),
-    '<div class="row"><button class="btn danger" data-act="deleteEntry">' + (o.confirmDelete ? 'Tap again to delete' : 'Delete') + '</button><button class="btn primary flex" data-act="saveEdit"' + (dur !== null && dur < 0 ? ' disabled' : '') + '>Save changes</button></div>');
+    '<div class="row"><button class="btn danger" data-act="deleteEntry">Delete</button><button class="btn primary flex" data-act="saveEdit"' + (hasErr(['inTs', 'outTs']) ? ' disabled' : '') + '>Save changes</button></div>');
 }
 
 function overlayCraving() {
@@ -846,14 +930,14 @@ function overlayCraving() {
       '<div class="body" style="font-size:15px;color:var(--soft)">One pouch does not undo the time before it. Your record stays, and the plan picks up from here.</div>',
       '<button class="btn primary full" data-act="cravingLog">Log the pouch</button><button class="btn outline full" data-act="close">Not now</button>');
   }
-  const C = 2 * Math.PI * 15;
+  const C = 2 * Math.PI * 15, left = cravLeft(o);
   return sheet({ title: 'Craving', sub: 'Logged ' + fmtTime(o.ts) },
     '<div style="display:flex;justify-content:center"><div style="position:relative;width:180px;height:180px">' +
-    '<svg width="180" height="180" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="#1E2125" stroke-width="2.4"/><circle id="cravRing" cx="18" cy="18" r="15" fill="none" stroke="#5EE0B0" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="' + (o.left / 300 * C).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 18 18)"/></svg>' +
-    '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="big" id="cravClock">' + Math.floor(o.left / 60) + ':' + String(o.left % 60).padStart(2, '0') + '</div><div class="small">give it 5 minutes</div></div></div></div>' +
+    '<svg width="180" height="180" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="#1E2125" stroke-width="2.4"/><circle id="cravRing" cx="18" cy="18" r="15" fill="none" stroke="#5EE0B0" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="' + (left / 300 * C).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 18 18)"/></svg>' +
+    '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="big" id="cravClock">' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + '</div><div class="small">give it 5 minutes</div></div></div></div>' +
     '<div class="strong" style="font-size:17px;text-align:center;line-height:1.35">A craving rises, peaks and fades.</div>' +
     '<div class="body" style="text-align:center">Drink some water, step outside, or change what you are doing. A craving has no fixed length; waiting gives it room to pass. Over the months, urges come less often and less strongly (Ussher 2013).</div>' +
-    '<button class="btn quiet full" data-act="cravTimer">' + (o.running ? 'Pause' : o.left === 300 ? 'Start 5 minutes' : o.left === 0 ? 'Finished' : 'Resume') + '</button>' +
+    '<button class="btn quiet full" data-act="cravTimer">' + (o.running ? 'Pause' : left === 300 ? 'Start 5 minutes' : left === 0 ? 'Finished' : 'Resume') + '</button>' +
     '<div class="label">What set it off? (optional)</div>' + tagChoices(o.tag),
     '<div class="grid2"><button class="btn accent" data-act="cravPassed">It passed</button><button class="btn outline" data-act="cravHad">I had a pouch</button></div>');
 }
@@ -864,9 +948,10 @@ function overlayStillIn(c) {
   const o = overlay;
   return sheet({ title: 'Still in?' },
     '<div class="body" style="font-size:14px">Your ' + esc(productFor(a, settings).name) + ' went in at ' + fmtTime(a.inTs) + '. That is ' + fmtMin(el) + ', about ' + (el / c.usualMin).toFixed(1) + ' times your usual ' + c.usualMin + 'm.</div>' +
-    '<div class="field"><div class="label">Out at</div><input type="datetime-local" value="' + toLocalInput(o.outTs) + '" data-bind="outTs"><button class="pill" data-act="outAt" data-ts="">Save</button></div>',
+    '<div class="field"><label class="label" for="siOut">Out at</label><input type="datetime-local"' + fieldAttr('siOut', 'outTs') + ' min="' + toLocalInput(a.inTs) + '" max="' + nowInput() + '" value="' + toLocalInput(o.outTs) + '" data-bind="outTs"><button class="pill" data-act="outAt" data-ts=""' + (errOf('outTs') ? ' disabled' : '') + '>Save</button></div>' + fieldErr('outTs'),
     '<button class="btn primary full" data-act="outAt" data-ts="' + (a.inTs + c.usualMin * MIN) + '">I took it out at ' + fmtTime(a.inTs + c.usualMin * MIN) + '</button>' +
-    '<button class="btn outline full" data-act="keepIn">Yes, still in</button>');
+    '<button class="btn outline full" data-act="keepIn">Yes, still in</button>' +
+    '<button class="btn outline full quiet-line" data-act="close">Later</button>');
 }
 
 function overlayHadNone(c) {
@@ -886,7 +971,7 @@ function overlayHadNone(c) {
     '<div class="strong" style="font-size:20px">Have you had none?</div>',
     '<button class="btn accent full" data-act="confirmNone">None. Count it.</button>' +
     '<button class="btn outline full" data-act="hadSome">I had some. Let me log them.</button>' +
-    '<button class="btn outline full" style="border:0;color:var(--muted)" data-act="hadUnsure">Not sure</button>');
+    '<div class="grid2"><button class="btn outline quiet-line" data-act="hadUnsure">Not sure</button><button class="btn outline quiet-line" data-act="close">Later</button></div>');
 }
 
 function overlayDay(c) {
@@ -898,7 +983,7 @@ function overlayDay(c) {
 
 function overlayProduct() {
   const o = overlay;
-  const f = (label, key, type, extra) => '<div class="field"><div class="label">' + label + '</div><input type="' + type + '" value="' + esc(o[key] === null || o[key] === undefined ? '' : o[key]) + '" data-bind="' + key + '" ' + (extra || '') + '></div>';
+  const f = (label, key, type, extra) => '<div class="field"><label class="label" for="pf-' + key + '">' + label + '</label><input type="' + type + '"' + fieldAttr('pf-' + key, key) + ' value="' + esc(o[key] === null || o[key] === undefined ? '' : o[key]) + '" data-bind="' + key + '" ' + (extra || '') + '></div>' + fieldErr(key);
   return sheet({ title: o.id ? 'Edit product' : 'Add a product' },
     f('Name', 'name', 'text', 'placeholder="e.g. Zyn Cool Mint"') + f('Strength (mg)', 'mg', 'number', 'min="0" step="0.5"') +
     f('Pouches per tin', 'perTin', 'number', 'min="1"') + f('Price per tin (£)', 'price', 'number', 'min="0" step="0.01"') +
@@ -909,8 +994,18 @@ function overlayProduct() {
 
 // ---- Actions ----
 
-function open(type, data) { overlay = Object.assign({ type }, data || {}); renderOverlay(); }
-function close() { overlay = null; clearInterval(cravingTimer); renderOverlay(); render(); }
+function open(type, data) {
+  if (!overlay) opener = lastTrigger && !lastTrigger.closest('#overlay') ? selectorFor(lastTrigger) : null;
+  overlay = Object.assign({ type, dirty: false, errs: {}, formErr: null }, data || {});
+  renderOverlay();
+}
+function close() { overlay = null; clearInterval(cravingTimer); renderOverlay(); render(); restoreFocus(); }
+// The user sent a prompt away (the X, a tap outside, Escape, or "Later"): it stays away for an hour.
+function dismiss() {
+  if (overlay && overlay.type === 'stillIn' && entries.some(e => e.outTs === null)) { settings.stillInSnoozeUntil = Date.now() + HOUR; persist(); }
+  if (overlay && overlay.type === 'hadNone') { settings.checkinSnoozeUntil = Date.now() + HOUR; persist(); }
+  close();
+}
 
 function findEntry(inTs) { return entries.find(e => e.inTs === Number(inTs)); }
 function uniqueIn(ts, except) { while (entries.some(e => e.inTs === ts && e !== except)) ts += 1; return ts; }
@@ -927,8 +1022,9 @@ function addEntry(e) {
 
 const actions = {
   undo() { const s = $toast.dataset.snap; if (s) restore(s); $toast.innerHTML = ''; },
-  close() { close(); },
-  scrim(t, ev) { if (ev.target === t) close(); },
+  close() { dismiss(); },
+  // A tap outside closes a sheet, unless something has been filled in: then only the X does.
+  scrim(t, ev) { if (ev.target === t && !(overlay && overlay.dirty)) dismiss(); },
   putIn() {
     const snap = snapshot(), p = usualProduct(settings);
     addEntry({ inTs: Date.now(), outTs: null, mg: p.mg, productId: p.id });
@@ -949,86 +1045,84 @@ const actions = {
     const c = context(), d = overlay.day;
     open('log', newLog(c, d === c.today ? {} : { exact: true, inTs: d + 12 * HOUR }));
   },
-  ago(t) { overlay.ago = Number(t.dataset.m); overlay.exact = false; renderOverlay(); },
-  exactTime() { overlay.inTs = overlay.ago ? Date.now() - overlay.ago * MIN : Date.now() - HOUR; overlay.exact = true; renderOverlay(); },
+  ago(t) { touch(); overlay.ago = Number(t.dataset.m); overlay.exact = false; renderOverlay(); },
+  exactTime() { touch(); overlay.inTs = overlay.ago ? Date.now() - overlay.ago * MIN : Date.now() - HOUR; overlay.exact = true; renderOverlay(); const i = document.getElementById('logIn'); if (i) i.focus(); },
+  outNow() { touch(); overlay.outTs = Date.now(); renderOverlay(); },
+  outClear() { touch(); overlay.outTs = null; renderOverlay(); },
   addAnother() { open('log', newLog(context(), { productId: overlay.productId })); },
   undoLast() { const s = overlay.snap; close(); if (s) restore(s); },
-  pickProduct(t) { overlay.productId = t.dataset.id; renderOverlay(); },
-  pickTag(t) { overlay.tag = overlay.tag === t.dataset.t ? null : t.dataset.t; renderOverlay(); },
-  when(t) { overlay.when = t.dataset.w; renderOverlay(); },
-  dur(t) { overlay.dur = Number(t.dataset.d); renderOverlay(); },
+  pickProduct(t) { touch(); overlay.productId = t.dataset.id; renderOverlay(); },
+  pickTag(t) { touch(); overlay.tag = overlay.tag === t.dataset.t ? null : t.dataset.t; renderOverlay(); },
+  when(t) { touch(); overlay.when = t.dataset.w; renderOverlay(); },
+  dur(t) { touch(); overlay.dur = Number(t.dataset.d); renderOverlay(); },
   saveLog() {
     const o = overlay, p = settings.products.find(x => x.id === o.productId) || usualProduct(settings);
     const snap = snapshot();
     if (o.when === 'now') {
-      if (entries.some(e => e.outTs === null)) return;
+      if (entries.some(e => e.outTs === null)) return formFail('A pouch is already in. Take it out first, or log this one as earlier.');
       addEntry({ inTs: Date.now(), outTs: null, mg: p.mg, productId: p.id, ...(o.tag ? { tag: o.tag } : {}) });
     } else {
       const inTs = loggedInTs(o);
-      if (isNaN(inTs) || inTs > Date.now()) { setStatus('the in time must be in the past', true); return; }
+      if (isNaN(inTs) || inTs > Date.now()) return formFail('The time it went in must be in the past.');
       const still = o.dur === -1;
-      if (still && entries.some(e => e.outTs === null)) { setStatus('a pouch is already in', true); return; }
+      if (still && entries.some(e => e.outTs === null)) return formFail('A pouch is already in, so this one cannot also be still in.');
       const outTs = still ? null : Math.min(Date.now(), inTs + Math.max(1, Number(o.dur) || 30) * MIN);
       addEntry({ inTs, outTs, mg: p.mg, productId: p.id, ...(o.tag ? { tag: o.tag } : {}) });
       // Stay in the sheet: a forgotten pouch is rarely the only one.
       if (persist()) {
         setStatus('saved');
-        overlay = Object.assign(o, { stage: 'saved', snap, savedText: p.name + ', ' + fmtTime(inTs) + (outTs ? ' to ' + fmtTime(outTs) : ', still in') });
+        overlay = Object.assign(o, { stage: 'saved', dirty: false, snap, savedText: p.name + ', ' + fmtTime(inTs) + (outTs ? ' to ' + fmtTime(outTs) : ', still in') });
         render(); renderOverlay();
         return;
       }
-      return close();
+      revert(snap);
+      return formFail(statusText.text);
     }
-    if (persist()) { setStatus('saved'); toast('Logged ' + p.name, snap); }
+    if (!persist()) { revert(snap); return formFail(statusText.text); }
+    setStatus('saved'); toast('Logged ' + p.name, snap);
     close();
   },
   openEdit(t) {
     const e = findEntry(t.dataset.in);
     if (!e) return;
-    open('edit', { ref: e.inTs, inTs: e.inTs, outTs: e.outTs, productId: productFor(e, settings).id, tag: e.tag || null, confirmDelete: false });
+    open('edit', { ref: e.inTs, inTs: e.inTs, outTs: e.outTs, productId: productFor(e, settings).id, tag: e.tag || null });
   },
   saveEdit() {
     const o = overlay, e = findEntry(o.ref), p = settings.products.find(x => x.id === o.productId);
     if (!e) return close();
-    if (o.outTs && o.outTs < o.inTs) return;
-    if (o.outTs === null && entries.some(x => x.outTs === null && x !== e)) { setStatus('another pouch is already in', true); return; }
+    if (hasErr(['inTs', 'outTs'])) return;
     const snap = snapshot();
     e.inTs = uniqueIn(Number(o.inTs), e);
     e.outTs = o.outTs ? Number(o.outTs) : null;
     if (p) { e.productId = p.id; e.mg = p.mg; }
     if (o.tag) e.tag = o.tag; else delete e.tag;
     entries.sort((a, b) => a.inTs - b.inTs);
-    if (persist()) { setStatus('saved'); toast('Changes saved', snap); }
+    if (!persist()) { revert(snap); return formFail(statusText.text); }
+    setStatus('saved'); toast('Changes saved', snap);
     close();
   },
+  // One tap: the Undo in the toast is the safety net, and it stays for 10 seconds.
   deleteEntry() {
-    if (!overlay.confirmDelete) { overlay.confirmDelete = true; renderOverlay(); return; }
     const snap = snapshot();
     entries = entries.filter(e => e.inTs !== overlay.ref);
-    if (persist()) { setStatus('deleted'); toast('Entry deleted', snap); }
+    if (!persist()) { revert(snap); return formFail(statusText.text); }
+    setStatus('deleted'); toast('Entry deleted', snap, 10000);
     close();
   },
   openCraving() {
     const ts = Date.now();
     cravings.push({ ts });
     persist();
-    open('craving', { ts, left: 300, running: false, tag: null, stage: 'timer' });
+    open('craving', { ts, left: 300, endTs: null, running: false, tag: null, stage: 'timer' });
   },
   cravTimer() {
     const o = overlay;
-    if (o.running) { clearInterval(cravingTimer); o.running = false; renderOverlay(); return; }
+    if (o.running) { o.left = cravLeft(o); o.running = false; o.endTs = null; clearInterval(cravingTimer); renderOverlay(); return; }
     if (o.left === 0) return;
+    o.endTs = Date.now() + o.left * 1000;
     o.running = true;
     renderOverlay();
-    const C = 2 * Math.PI * 15;
-    cravingTimer = setInterval(() => {
-      if (!overlay || overlay.type !== 'craving') return clearInterval(cravingTimer);
-      overlay.left = Math.max(0, overlay.left - 1);
-      const clock = document.getElementById('cravClock'), r = document.getElementById('cravRing');
-      if (clock) clock.textContent = Math.floor(overlay.left / 60) + ':' + String(overlay.left % 60).padStart(2, '0');
-      if (r) r.setAttribute('stroke-dasharray', (overlay.left / 300 * C).toFixed(1) + ' ' + C.toFixed(1));
-      if (overlay.left === 0) { clearInterval(cravingTimer); overlay.running = false; renderOverlay(); }
-    }, 1000);
+    cravingTimer = setInterval(cravTick, 1000);
   },
   cravPassed() { saveCraving('passed'); overlay.stage = 'passed'; clearInterval(cravingTimer); renderOverlay(); },
   cravHad() { saveCraving('had'); overlay.stage = 'had'; clearInterval(cravingTimer); renderOverlay(); },
@@ -1037,13 +1131,15 @@ const actions = {
     const a = entries.find(e => e.outTs === null);
     if (!a) return close();
     const ts = t.dataset.ts ? Number(t.dataset.ts) : Number(overlay.outTs);
-    if (isNaN(ts) || ts < a.inTs || ts > Date.now()) { setStatus('pick a time between ' + fmtTime(a.inTs) + ' and now', true); return; }
+    if (isNaN(ts) || ts < a.inTs || ts > Date.now()) return formFail('Pick a time between ' + fmtTime(a.inTs) + ' and now.');
     const snap = snapshot();
     a.outTs = ts;
-    if (persist()) toast('Out at ' + fmtTime(ts), snap);
+    if (!persist()) { revert(snap); return formFail(statusText.text); }
+    toast('Out at ' + fmtTime(ts), snap);
     close();
   },
-  keepIn() { const a = entries.find(e => e.outTs === null); if (a) { settings.stillInDismissed = a.inTs; persist(); } close(); },
+  // "Yes, still in": ask again after one more usual stretch, in case it is forgotten.
+  keepIn() { settings.stillInSnoozeUntil = Date.now() + usualMinutes(entries) * MIN; persist(); close(); },
   confirmNone() {
     const a = aftercareState(entries, settings, Date.now());
     settings.confirmations.push({ fromTs: a.lastOut, day: a.day, at: Date.now() });
@@ -1051,7 +1147,7 @@ const actions = {
     toast('Confirmed: ' + Math.floor(a.sinceMs / DAY) + ' days nicotine-free');
     close();
   },
-  hadSome() { open('log', newLog(context(), { exact: true, inTs: Date.now() - DAY })); },
+  hadSome() { settings.checkinSnoozeUntil = Date.now() + HOUR; persist(); open('log', newLog(context(), { exact: true, inTs: Date.now() - DAY })); },
   hadUnsure() { overlay.stage = 'unsure'; renderOverlay(); },
   hadAsk() { overlay.stage = null; renderOverlay(); },
   approx(t) {
@@ -1068,9 +1164,13 @@ const actions = {
   },
   saveProduct() {
     const o = overlay;
+    if (Object.keys(productErrs(o)).length) {
+      o.showErrs = true; renderOverlay();
+      const first = $overlay.querySelector('[aria-invalid="true"]'); if (first) first.focus();
+      return;
+    }
     const num = (v, allowNull) => (v === '' || v === null || v === undefined) ? (allowNull ? null : NaN) : Number(v);
     const p = { id: o.id || 'p' + Date.now(), name: String(o.name || '').trim(), mg: num(o.mg), perTin: num(o.perTin), price: num(o.price, true), left: num(o.left, true) };
-    if (!p.name || isNaN(p.mg) || !(p.perTin > 0)) { setStatus('a product needs a name, a strength and pouches per tin', true); return; }
     const i = settings.products.findIndex(x => x.id === p.id);
     if (i >= 0) settings.products[i] = p; else settings.products.push(p);
     persist();
@@ -1109,6 +1209,20 @@ const actions = {
   snoozeBackup() { settings.backupSnoozeTs = Date.now(); persist(); render(); }
 };
 
+// The time left comes from an end time, not from counting ticks, so it stays right when the
+// phone sleeps or the tab is in the background.
+function cravLeft(o) { return o.running ? Math.max(0, Math.ceil((o.endTs - Date.now()) / 1000)) : o.left; }
+function cravTick() {
+  if (!overlay || overlay.type !== 'craving' || !overlay.running) { clearInterval(cravingTimer); return; }
+  const C = 2 * Math.PI * 15;
+  overlay.left = cravLeft(overlay);
+  const clock = document.getElementById('cravClock'), r = document.getElementById('cravRing');
+  if (clock) clock.textContent = Math.floor(overlay.left / 60) + ':' + String(overlay.left % 60).padStart(2, '0');
+  if (r) r.setAttribute('stroke-dasharray', (overlay.left / 300 * C).toFixed(1) + ' ' + C.toFixed(1));
+  if (overlay.left === 0) { clearInterval(cravingTimer); overlay.running = false; overlay.endTs = null; renderOverlay(); }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) cravTick(); });
+
 function saveCraving(outcome) {
   const cr = cravings.find(x => x.ts === overlay.ts);
   if (cr) { cr.outcome = outcome; if (overlay.tag) cr.tag = overlay.tag; persist(); }
@@ -1118,9 +1232,24 @@ document.addEventListener('click', ev => {
   const t = ev.target.closest('[data-act]');
   if (!t || !actions[t.dataset.act]) return;
   if (t.dataset.act === 'scrim' && ev.target !== t) return;
+  lastTrigger = t;
   if (t.tagName === 'A' && t.dataset.act === 'close') { overlay = null; renderOverlay(); return; }
   ev.preventDefault();
   actions[t.dataset.act](t, ev);
+});
+
+// Keyboard: Escape closes the open sheet; Tab stays inside it.
+document.addEventListener('keydown', ev => {
+  if (!overlay) return;
+  if (ev.key === 'Escape') { ev.preventDefault(); dismiss(); return; }
+  if (ev.key !== 'Tab') return;
+  const sheetEl = $overlay.querySelector('.sheet');
+  if (!sheetEl) return;
+  const items = [...sheetEl.querySelectorAll(FOCUSABLE)].filter(el => el.offsetParent !== null);
+  if (!items.length) { ev.preventDefault(); sheetEl.focus(); return; }
+  const first = items[0], last = items[items.length - 1], cur = document.activeElement;
+  if (ev.shiftKey && (cur === first || cur === sheetEl || !sheetEl.contains(cur))) { ev.preventDefault(); last.focus(); }
+  else if (!ev.shiftKey && (cur === last || !sheetEl.contains(cur))) { ev.preventDefault(); first.focus(); }
 });
 
 // Form fields inside overlays write straight into the overlay state.
@@ -1130,6 +1259,12 @@ document.addEventListener('input', ev => {
   const k = t.dataset.bind;
   if (t.type === 'datetime-local') overlay[k] = t.value ? new Date(t.value).getTime() : null;
   else overlay[k] = t.value;
+  if (overlay.type === 'log' || overlay.type === 'edit' || overlay.type === 'product') touch();
+  if (overlay.type === 'product' && overlay.showErrs) {
+    // Take away a message as soon as its field is fixed, without redrawing under the caret.
+    const errs = productErrs(overlay);
+    $overlay.querySelectorAll('.field-err').forEach(el => { if (!errs[el.id.slice(4)]) { const f = document.querySelector('[aria-describedby="' + el.id + '"]'); if (f) { f.removeAttribute('aria-invalid'); f.removeAttribute('aria-describedby'); } el.remove(); } });
+  }
   if (overlay.type === 'edit' || (overlay.type === 'log' && k === 'dur')) {
     // Refresh dependent text without losing focus.
     if (overlay.type === 'log' && k === 'dur') overlay.dur = Number(t.value) || 0;
@@ -1245,9 +1380,10 @@ function render() {
 function checkPrompts() {
   if (overlay || !dataLoaded) return;
   const c = context();
-  if (c.active && (c.now - c.active.inTs) / MIN > c.usualMin * 2 && settings.stillInDismissed !== c.active.inTs) {
+  lastTrigger = null;
+  if (c.active && (c.now - c.active.inTs) / MIN > c.usualMin * 2 && !(settings.stillInSnoozeUntil > c.now)) {
     open('stillIn', { outTs: c.active.inTs + c.usualMin * MIN });
-  } else if (c.after && c.after.needsCheckin) {
+  } else if (c.after && c.after.needsCheckin && !(settings.checkinSnoozeUntil > c.now)) {
     open('hadNone', { stage: null });
   }
 }
