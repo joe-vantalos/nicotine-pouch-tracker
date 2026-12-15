@@ -8,11 +8,11 @@ const CACHE = 'pouch-tracker-v2';
 const PAGE = './';
 const SHELL = [
   PAGE,
-  'styles.css?v=12',
+  'styles.css?v=14',
   'store.js?v=9',
   'model.js?v=8',
   'learn.js?v=2',
-  'ui.js?v=21',
+  'ui.js?v=22',
   'manifest.webmanifest?v=3',
   'icons/logo.svg?v=3',
   'icons/trail-favicon-32.png',

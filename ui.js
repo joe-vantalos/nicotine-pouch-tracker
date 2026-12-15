@@ -57,7 +57,7 @@ function toast(text, undoSnap, ms) {
 }
 // The toast sits above the bottom bar. If that would cover the Earlier button or the buttons on the
 // pouch card (on a short phone they are in the same place), it goes to the top of the screen instead.
-const TOAST_AVOID = '.fab, [data-act=putIn], [data-act=takeOut], [data-act=openCraving]';
+const TOAST_AVOID = '.earlier-btn, [data-act=putIn], [data-act=takeOut], [data-act=openCraving]';
 function placeToast() {
   const t = $toast.firstElementChild;
   if (!t) return;
@@ -287,7 +287,7 @@ function logList(list, c) {
     s += '<button class="list-row" data-act="openEdit" data-in="' + e.inTs + '"><div class="row" style="justify-content:flex-start;gap:12px">' +
       '<span class="mg-pill" style="background:' + mgColor(e.mg) + '">' + e.mg + '</span><div><div style="font-size:14px;font-weight:700">' +
       fmtTime(e.inTs) + ' – ' + (e.outTs ? fmtTime(e.outTs) : 'now') + '</div><div class="small">' + esc(p.name) + ' · ' + gap + (e.tag ? ' · ' + esc(e.tag) : '') + '</div></div></div>' +
-      '<div style="font-size:13px;font-weight:700;color:' + (e.outTs ? 'var(--soft)' : 'var(--accent)') + '">' + (e.outTs ? fmtMin((e.outTs - e.inTs) / MIN) : 'In') + '</div></button>';
+      '<div class="row" style="gap:10px"><span style="font-size:13px;font-weight:700;color:' + (e.outTs ? 'var(--soft)' : 'var(--accent)') + '">' + (e.outTs ? fmtMin((e.outTs - e.inTs) / MIN) : 'In') + '</span>' + ICON_NEXT + '</div></button>';
   });
   return s + '</div>';
 }
@@ -315,6 +315,9 @@ function viewAftercare(c) {
   const stat = (l, v, s) => '<div class="card" style="padding:12px 14px"><div class="label">' + l + '</div><div class="num" style="margin-top:4px">' + v + '</div><div class="small">' + s + '</div></div>';
   return '<div class="row"><div><div class="label accent">Nicotine-free</div><div class="big" style="font-size:56px;margin-top:6px">Day ' + a.day + '</div>' +
     '<div class="sub" style="margin-top:6px">Last pouch ' + fmtDay(a.lastOut) + ', ' + fmtTime(a.lastOut) + '</div></div><a class="avatar" href="#profile" aria-label="Profile">J</a></div>' +
+    // One tap for a relapse, and the craving button, both above the stats and in reach.
+    '<div class="card"><div class="label">Had a pouch?</div><div class="row" style="margin-top:12px"><button class="btn quiet flex" data-act="putIn"' + (dataLoaded ? '' : ' disabled') + '>Put in ' + esc(c.usual.name) + '</button>' +
+    '<button class="btn outline accent-line" data-act="openCraving">I\'m craving</button></div></div>' +
     '<div class="grid2">' +
     stat('Not spent', pricesKnown(settings) ? fmtMoney(a.notSpent) : '–', pricesKnown(settings) ? 'At your previous rate' : 'Add tin prices in Profile') +
     stat('Not used', String(a.notUsed), 'Pouches, about ' + a.notUsedMg + ' mg') +
@@ -326,7 +329,6 @@ function viewAftercare(c) {
     bars.map(v => '<div class="bar" style="height:' + Math.round(v / maxC * 64) + 'px;background:#3A6F5E"></div>').join('') +
     '</div><div class="axis"><span>' + (days === 14 ? '14 days ago' : 'Day 1') + '</span><span>Today</span></div>' +
     '<div class="body" style="color:var(--soft);margin-top:8px">' + cravings.filter(x => x.ts > a.lastOut).length + ' since your last pouch.</div></div>' +
-    '<button class="btn outline accent-line full" data-act="openCraving">I\'m craving</button>' +
     '<div id="status" class="status">' + esc(statusText.text) + '</div>';
 }
 
@@ -786,7 +788,7 @@ function sheetHead(title, sub) {
 }
 function sheet(head, body, foot) {
   return '<div class="sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="' + esc(head.title) + '">' + sheetHead(head.title, head.sub) + body +
-    (foot ? '<div class="foot">' + fieldErr('form') + foot + '</div>' : '') + '</div>';
+    (foot ? '<div class="foot">' + fieldErr('form') + foot + '</div>' : '<div class="sheet-end"></div>') + '</div>';
 }
 
 // ---- Errors, kept in the sheet next to the field they belong to ----
@@ -1008,9 +1010,11 @@ function overlayHadNone(c) {
     '<div class="strong" style="font-size:22px;line-height:1.25">No pouch logged since ' + fmtDay(a.lastOut) + ', ' + fmtTime(a.lastOut) + '.</div>' +
     '<div class="body" style="font-size:15px">That is ' + d + ' day' + (d === 1 ? '' : 's') + (h ? ' and ' + h + ' hour' + (h === 1 ? '' : 's') : '') + '.</div>' +
     '<div class="strong" style="font-size:20px">Any pouches since then?</div>',
-    '<button class="btn accent full" data-act="confirmNone">None</button>' +
-    '<button class="btn outline full" data-act="hadSome">I had some</button>' +
-    '<div class="grid2"><button class="btn outline quiet-line" data-act="hadUnsure">Not sure</button><button class="btn outline quiet-line" data-act="close">Later</button></div>');
+    // The three answers look the same, so none is the easy one to reach for. "Later" is the quiet exit.
+    '<div class="grid3"><button class="btn outline" data-act="confirmNone">None</button>' +
+    '<button class="btn outline" data-act="hadSome">I had some</button>' +
+    '<button class="btn outline" data-act="hadUnsure">Not sure</button></div>' +
+    '<button class="btn outline quiet-line full" data-act="close">Later</button>');
 }
 
 function overlayDay(c) {
