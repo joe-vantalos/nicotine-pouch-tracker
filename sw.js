@@ -12,7 +12,7 @@ const SHELL = [
   'store.js?v=9',
   'model.js?v=8',
   'learn.js?v=2',
-  'ui.js?v=19',
+  'ui.js?v=20',
   'manifest.webmanifest?v=3',
   'icons/logo.svg?v=3',
   'icons/trail-favicon-32.png',

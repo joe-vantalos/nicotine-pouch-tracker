@@ -40,7 +40,7 @@ it is stored in the browser on each device (see Storage below).
   long-term risk, mouth and body, safety. Summaries of peer-reviewed studies.
 - **Capacity**, **Profile** (products, tins, wake time, bedtime, body weight, data).
 - Overlays: log a pouch (now or earlier), edit or delete an entry, a day's log,
-  "Still in?", the check-in ("Have you had none?"), and "I'm craving".
+  "Still in?", the check-in ("Any pouches since then?"), and "I'm craving".
 
 ## Blood nicotine estimate
 

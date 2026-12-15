@@ -117,7 +117,7 @@ function projected(c) {
 
 function viewNow(c) {
   if (c.after) return viewAftercare(c);
-  const sub = fmtDay(c.now) + ' · ' + fmtTime(c.now) + ' · ' +
+  const sub = fmtDay(c.now) + ' · ' +
     (c.plan ? 'Plan week ' + c.plan.week : c.base.complete ? 'Baseline ready' : 'Baseline day ' + c.base.day + ' of 7');
   return header('Today', sub) + backupCard(c) + weekStrip(c) + pouchCard(c) + doseNote(c) + todayLog(c) +
     (c.plan ? '' : baselineCard(c)) + nicotineCard(c) +
@@ -707,7 +707,7 @@ function viewHistory(c) {
   [...st.days].reverse().forEach(d => {
     const ok = onTarget(c.plan, d);
     days += '<button class="list-row" data-act="openDay" data-day="' + d.day + '"><div><div style="font-size:14px;font-weight:700">' + (d.day === c.today ? 'Today' : fmtDay(d.day)) + '</div>' +
-      '<div class="small">' + d.count + ' pouch' + (d.count === 1 ? '' : 'es') + ' · ' + fmtMin(d.timeIn / MIN) + ' in' + (ok === false ? ' · over target' : '') + '</div></div>' +
+      '<div class="small">' + d.count + ' pouch' + (d.count === 1 ? '' : 'es') + ' · in for ' + fmtMin(d.timeIn / MIN) + (ok === false ? ' · over target' : '') + '</div></div>' +
       '<div class="row" style="gap:10px"><span style="font-size:14px;font-weight:800;color:' + (ok === false ? 'var(--warn)' : 'var(--text)') + '">' + d.mg + ' mg</span>' + ICON_NEXT + '</div></button>';
   });
   return header('History', '') +
@@ -717,7 +717,7 @@ function viewHistory(c) {
     '<div class="bars" style="height:120px;margin-top:16px;gap:' + (n === 7 ? 10 : 3) + 'px">' +
     vals.map((v, i) => '<div class="bar" style="height:' + Math.round(v / max * 120) + 'px;background:' + (tgts[i] !== null && v > tgts[i] ? 'var(--warn)' : 'var(--accent)') + '"></div>').join('') + '</div>' +
     '<div class="axis"><span>' + fmtDay(from) + '</span><span>Today</span></div></div>' +
-    '<div class="grid2">' + stat('Pouches', st.avgCount.toFixed(1) + ' a day', st.total + ' in total') + stat('Time in', fmtMin(st.avgDuration), 'Average per pouch') +
+    '<div class="grid2">' + stat('Pouches', st.avgCount.toFixed(1) + ' a day', st.total + ' in total') + stat('In for', fmtMin(st.avgDuration), 'Average per pouch') +
     stat('Nicotine-free', fmtMin((freeHours || 0) * 60), 'Below ' + LOW_NGML + ' ng/mL, per full day') + stat('Spent', pricesKnown(settings) ? fmtMoney(st.avgSpend * n) : '–', pricesKnown(settings) ? 'This ' + ui.range : 'Add prices in Profile') + '</div>' +
     '<div class="label" style="margin-top:4px">Days</div><div class="list">' + days + '</div>';
 }
@@ -792,7 +792,7 @@ function validate(o, c) {
     const inTs = loggedInTs(o);
     if (o.exact && isNaN(inTs)) errs.inTs = 'Pick a date and time.';
     else if (o.exact && inTs > now) errs.inTs = 'The time it went in must be in the past.';
-    if (o.dur === -1 && c.active) errs.dur = 'A pouch is already in, so this one cannot also be still in. Choose a time in mouth.';
+    if (o.dur === -1 && c.active) errs.dur = 'A pouch is already in, so this one cannot also be still in. Choose how long it was in for.';
   } else if (o.type === 'edit') {
     if (o.inTs === null || isNaN(o.inTs)) errs.inTs = 'Pick a date and time.';
     else if (o.inTs > now) errs.inTs = 'The in time must be in the past.';
@@ -912,9 +912,9 @@ function overlayLog(c) {
         AGO_CHOICES.map(a => '<button class="choice dur' + (!o.exact && o.ago === a[0] ? ' on' : '') + '" data-act="ago" data-m="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
         (o.exact ? '<div class="field"><label class="label" for="logIn">In</label><input type="datetime-local"' + fieldAttr('logIn', 'inTs') + ' max="' + nowInput() + '" value="' + toLocalInput(o.inTs) + '" data-bind="inTs"></div>' + fieldErr('inTs')
                  : '<button class="link-btn" data-act="exactTime">Set exact time</button>') +
-        '<div class="label">Time in mouth</div>' + four +
+        '<div class="label">In for</div>' + four +
         durs.map(d => '<button class="choice dur' + (o.dur === d[0] ? ' on' : '') + '" data-act="dur" data-d="' + d[0] + '">' + d[1] + '</button>').join('') + '</div>' + stepper + (capped ? '<div class="small">That is longer than the time since it went in, so it is saved as taken out now.</div>' : '') + fieldErr('dur')) +
-    '<div class="label">Why now? (optional)</div>' + tagChoices(o.tag);
+    '<div class="label">What set it off? (optional)</div>' + tagChoices(o.tag);
   const label = o.when === 'now' ? 'Put in ' + esc(p.name) + ' now' : ready ? 'Save ' + esc(p.name) + ', ' + fmtTime(inTs) : 'Choose when it went in';
   return sheet(head, body, '<button class="btn primary full" data-act="saveLog"' + (blocked || !ready || bad ? ' disabled' : '') + '>' + label + '</button>');
 }
@@ -929,7 +929,7 @@ function overlayEdit(c) {
     '<div class="row"><span class="small">Leave Out empty if it is still in.</span>' +
     (o.outTs ? '<button class="link-btn" data-act="outClear">Mark still in</button>' : '<button class="link-btn" data-act="outNow">Set to now</button>') + '</div>' +
     '<div class="row body"><span>In for</span><span style="color:var(--text)">' + (dur === null ? 'still in' : dur < 0 ? 'out is before in' : fmtMin(dur)) + '</span></div>' +
-    '<div class="label">Why (optional)</div>' + tagChoices(o.tag),
+    '<div class="label">What set it off? (optional)</div>' + tagChoices(o.tag),
     '<div class="row"><button class="btn danger" data-act="deleteEntry">Delete</button><button class="btn primary flex" data-act="saveEdit"' + (hasErr(['inTs', 'outTs']) ? ' disabled' : '') + '>Save changes</button></div>');
 }
 
@@ -967,7 +967,7 @@ function overlayStillIn(c) {
   if (!a) return sheet({ title: 'Still in?' }, '<div class="strong">No pouch is in.</div>', '<button class="btn primary full" data-act="close">OK</button>');
   const o = overlay;
   return sheet({ title: 'Still in?' },
-    '<div class="body" style="font-size:14px">Your ' + esc(productFor(a, settings).name) + ' went in at ' + fmtTime(a.inTs) + '. That is ' + fmtMin(el) + ', about ' + (el / c.usualMin).toFixed(1) + ' times your usual ' + c.usualMin + 'm.</div>' +
+    '<div class="body" style="font-size:14px">It went in at ' + fmtTime(a.inTs) + ' and has been in for ' + fmtMin(el) + '.</div>' +
     '<div class="field"><label class="label" for="siOut">Out at</label><input type="datetime-local"' + fieldAttr('siOut', 'outTs') + ' min="' + toLocalInput(a.inTs) + '" max="' + nowInput() + '" value="' + toLocalInput(o.outTs) + '" data-bind="outTs"><button class="pill" data-act="outAt" data-ts=""' + (errOf('outTs') ? ' disabled' : '') + '>Save</button></div>' + fieldErr('outTs'),
     '<button class="btn primary full" data-act="outAt" data-ts="' + (a.inTs + c.usualMin * MIN) + '">I took it out at ' + fmtTime(a.inTs + c.usualMin * MIN) + '</button>' +
     '<button class="btn outline full" data-act="keepIn">Yes, still in</button>' +
@@ -987,17 +987,17 @@ function overlayHadNone(c) {
   const d = Math.floor(a.sinceMs / DAY), h = Math.floor((a.sinceMs % DAY) / HOUR);
   return sheet({ title: 'Check-in', sub: 'Day ' + a.day },
     '<div class="strong" style="font-size:22px;line-height:1.25">No pouch logged since ' + fmtDay(a.lastOut) + ', ' + fmtTime(a.lastOut) + '.</div>' +
-    '<div class="body" style="font-size:15px">That is ' + d + ' day' + (d === 1 ? '' : 's') + ' and ' + h + ' hours. Before the app says where you should be by now, it needs to know this is real.</div>' +
-    '<div class="strong" style="font-size:20px">Have you had none?</div>',
-    '<button class="btn accent full" data-act="confirmNone">None. Count it.</button>' +
-    '<button class="btn outline full" data-act="hadSome">I had some. Let me log them.</button>' +
+    '<div class="body" style="font-size:15px">That is ' + d + ' day' + (d === 1 ? '' : 's') + (h ? ' and ' + h + ' hour' + (h === 1 ? '' : 's') : '') + '.</div>' +
+    '<div class="strong" style="font-size:20px">Any pouches since then?</div>',
+    '<button class="btn accent full" data-act="confirmNone">None</button>' +
+    '<button class="btn outline full" data-act="hadSome">I had some</button>' +
     '<div class="grid2"><button class="btn outline quiet-line" data-act="hadUnsure">Not sure</button><button class="btn outline quiet-line" data-act="close">Later</button></div>');
 }
 
 function overlayDay(c) {
   const st = dayStats(entries, settings, overlay.day, c.now);
   return sheet({ title: overlay.day === c.today ? 'Today' : fmtDay(overlay.day),
-      sub: st.count + ' pouches · ' + st.mg + ' mg · ' + fmtMin(st.timeIn / MIN) + ' in' + (pricesKnown(settings) ? ' · ' + fmtMoney(st.spend) : '') },
+      sub: st.count + ' pouches · ' + st.mg + ' mg · in for ' + fmtMin(st.timeIn / MIN) + (pricesKnown(settings) ? ' · ' + fmtMoney(st.spend) : '') },
     logList(st.list, c), '<button class="btn outline full" data-act="logForDay">Add a pouch to this day</button>');
 }
 
@@ -1048,7 +1048,7 @@ const actions = {
   putIn() {
     const snap = snapshot(), p = usualProduct(settings);
     addEntry({ inTs: Date.now(), outTs: null, mg: p.mg, productId: p.id });
-    if (persist()) { setStatus('saved'); toast(p.name + ' in', snap); }
+    if (persist()) { setStatus('saved'); toast('In at ' + fmtTime(Date.now()), snap); }
     render();
   },
   takeOut() {
@@ -1101,7 +1101,7 @@ const actions = {
       return formFail(statusText.text);
     }
     if (!persist()) { revert(snap); return formFail(statusText.text); }
-    setStatus('saved'); toast('Logged ' + p.name, snap);
+    setStatus('saved'); toast('In at ' + fmtTime(Date.now()), snap);
     close();
   },
   openEdit(t) {
