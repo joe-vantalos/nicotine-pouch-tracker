@@ -29,7 +29,10 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 function errText(e) { return e && e.message ? e.message : String(e); }
-function setStatus(text, error) { statusText = { text, error: !!error }; const el = document.getElementById('status'); if (el) { el.textContent = text; el.className = 'status' + (error ? ' error' : ''); } }
+// The grey line under the page is for messages that need to be read: errors and outcomes with no
+// toast (backup, import). Plain confirmations ("saved", "ready") are not shown there.
+const QUIET_STATUS = ['ready', 'saved', 'deleted'];
+function setStatus(text, error) { if (!error && QUIET_STATUS.includes(text)) text = ''; statusText = { text, error: !!error }; const el = document.getElementById('status'); if (el) { el.textContent = text; el.className = 'status' + (error ? ' error' : ''); } }
 
 function persist() {
   try {
@@ -50,7 +53,23 @@ function toast(text, undoSnap, ms) {
   $toast.innerHTML = '<div class="toast"><span>' + esc(text) + '</span>' + (undoSnap ? '<button data-act="undo">Undo</button>' : '') + '</div>';
   $toast.dataset.snap = undoSnap || '';
   toastTimer = setTimeout(() => { $toast.innerHTML = ''; }, ms || 6000);
+  placeToast();
 }
+// The toast sits above the bottom bar. If that would cover the Earlier button or the buttons on the
+// pouch card (on a short phone they are in the same place), it goes to the top of the screen instead.
+const TOAST_AVOID = '.fab, [data-act=putIn], [data-act=takeOut], [data-act=openCraving]';
+function placeToast() {
+  const t = $toast.firstElementChild;
+  if (!t) return;
+  const hits = () => {
+    const r = t.getBoundingClientRect();
+    return [...document.querySelectorAll(TOAST_AVOID)].some(e => { const b = e.getBoundingClientRect(); return b.width > 0 && !(b.right <= r.left || b.left >= r.right || b.bottom <= r.top || b.top >= r.bottom); });
+  };
+  $toast.classList.remove('top');
+  if (hits()) { $toast.classList.add('top'); if (hits()) $toast.classList.remove('top'); }
+}
+window.addEventListener('scroll', () => { if ($toast.firstElementChild) placeToast(); }, { passive: true });
+window.addEventListener('resize', () => { if ($toast.firstElementChild) placeToast(); });
 
 function ring(frac, color, size, stroke) {
   const C = 2 * Math.PI * 15, f = Math.max(0, Math.min(1, frac || 0));
@@ -928,7 +947,7 @@ function overlayEdit(c) {
     '<div class="field"><label class="label" for="edOut">Out</label><input type="datetime-local"' + fieldAttr('edOut', 'outTs') + ' max="' + nowInput() + '" value="' + (o.outTs ? toLocalInput(o.outTs) : '') + '" data-bind="outTs"></div>' + fieldErr('outTs') +
     '<div class="row"><span class="small">Leave Out empty if it is still in.</span>' +
     (o.outTs ? '<button class="link-btn" data-act="outClear">Mark still in</button>' : '<button class="link-btn" data-act="outNow">Set to now</button>') + '</div>' +
-    '<div class="row body"><span>In for</span><span style="color:var(--text)">' + (dur === null ? 'still in' : dur < 0 ? 'out is before in' : fmtMin(dur)) + '</span></div>' +
+    (dur !== null && dur < 0 ? '' : '<div class="row body"><span>In for</span><span style="color:var(--text)">' + (dur === null ? 'still in' : fmtMin(dur)) + '</span></div>') +
     '<div class="label">What set it off? (optional)</div>' + tagChoices(o.tag),
     '<div class="row"><button class="btn danger" data-act="deleteEntry">Delete</button><button class="btn primary flex" data-act="saveEdit"' + (hasErr(['inTs', 'outTs']) ? ' disabled' : '') + '>Save changes</button></div>');
 }
