@@ -159,6 +159,7 @@ function weekStrip(c) {
   return s + '</div>';
 }
 
+const JUST_OUT_MS = 2 * MIN;
 function pouchCard(c) {
   if (c.active) {
     const p = productFor(c.active, settings), el = (c.now - c.active.inTs) / MIN;
@@ -172,8 +173,11 @@ function pouchCard(c) {
   const last = [...entries].reverse().find(e => e.outTs);
   const since = last ? fmtMin((c.now - last.outTs) / MIN) : '–';
   const next = c.plan && last ? last.outTs + c.plan.targets.gap * MIN : null;
+  // For two minutes after a take-out, say how long that pouch was in, not "0m since the last one".
+  const justOut = last && c.now - last.outTs < JUST_OUT_MS;
   return '<div class="card"><div class="label">No pouch in</div>' +
-    '<div class="row" style="justify-content:flex-start;align-items:baseline;margin-top:8px"><div class="big">' + since + '</div><div class="body">since the last one</div></div>' +
+    (justOut ? '<div class="strong" style="font-size:30px;letter-spacing:-0.02em;line-height:1.1;margin-top:8px">Out after ' + fmtMin((last.outTs - last.inTs) / MIN) + '</div>'
+      : '<div class="row" style="justify-content:flex-start;align-items:baseline;margin-top:8px"><div class="big">' + since + '</div><div class="body">since the last one</div></div>') +
     (next && next > c.now ? '<div class="body" style="margin-top:8px">Plan says: next not before ' + fmtTime(next) + '</div>' : '') +
     '<div class="row" style="margin-top:14px"><button class="btn quiet flex" data-act="putIn"' + (dataLoaded ? '' : ' disabled') + '>Put in ' + esc(c.usual.name) + '</button>' +
     '<button class="btn outline accent-line" data-act="openCraving">I\'m craving</button></div></div>';
@@ -875,6 +879,13 @@ function newLog(c, extra) {
   return Object.assign({ productId: c.usual.id, when: 'earlier', ago: null, exact: false, inTs: Date.now() - HOUR, dur: c.usualMin, tag: null, stage: null }, extra || {});
 }
 
+// Time-in-mouth choices: your usual, two fixed ones that differ from it, and "Still in".
+function durChoices(usualMin) {
+  const fixed = [20, 45, 30, 60, 15].filter(m => m !== usualMin).slice(0, 2).sort((a, b) => a - b);
+  return [[usualMin, 'Usual ' + usualMin + 'm']].concat(fixed.map(m => [m, m + 'm']), [[-1, 'Still in']]);
+}
+const DUR_MIN = 5, DUR_MAX = 600, DUR_STEP = 5;
+
 function overlayLog(c) {
   const o = overlay, p = settings.products.find(x => x.id === o.productId) || c.usual;
   const head = { title: 'Log a pouch' };
@@ -882,10 +893,15 @@ function overlayLog(c) {
     return sheet({ title: 'Logged' }, '<div class="body" style="font-size:16px;color:var(--soft)">' + esc(o.savedText) + '</div><div><button class="link-btn" data-act="undoLast">Undo</button></div>',
       '<button class="btn primary full" data-act="addAnother">Add another</button><button class="btn outline full" data-act="close">Done</button>');
   }
-  const durs = [[c.usualMin, 'Usual ' + c.usualMin + 'm'], [20, '20m'], [45, '45m'], [-1, 'Still in']];
+  const durs = durChoices(c.usualMin), still = o.dur === -1;
+  const stepper = '<div class="stepper"><button class="step-btn" data-act="durStep" data-d="-' + DUR_STEP + '" aria-label="' + DUR_STEP + ' minutes less"' + (still || o.dur <= DUR_MIN ? ' disabled' : '') + '>\u2212' + DUR_STEP + '</button>' +
+    '<div class="step-val">' + (still ? 'Still in' : o.dur + ' min') + '</div>' +
+    '<button class="step-btn" data-act="durStep" data-d="' + DUR_STEP + '" aria-label="' + DUR_STEP + ' minutes more"' + (still || o.dur >= DUR_MAX ? ' disabled' : '') + '>+' + DUR_STEP + '</button></div>';
   const blocked = o.when === 'now' && c.active;
   const inTs = loggedInTs(o), ready = o.when === 'now' || !isNaN(inTs);
   const bad = hasErr(['inTs', 'dur']);
+  // A pouch cannot come out in the future, so a long time in mouth after a recent start is cut at "now". Say so.
+  const capped = o.when === 'earlier' && !still && !isNaN(inTs) && o.dur * MIN > Date.now() - inTs;
   const four = '<div class="grid2" style="grid-template-columns:repeat(4,1fr)">';
   const body =
     (settings.products.length > 1 ? '<div class="label">Product</div>' + productChoices(p.id) : '') +
@@ -897,8 +913,7 @@ function overlayLog(c) {
         (o.exact ? '<div class="field"><label class="label" for="logIn">In</label><input type="datetime-local"' + fieldAttr('logIn', 'inTs') + ' max="' + nowInput() + '" value="' + toLocalInput(o.inTs) + '" data-bind="inTs"></div>' + fieldErr('inTs')
                  : '<button class="link-btn" data-act="exactTime">Set exact time</button>') +
         '<div class="label">Time in mouth</div>' + four +
-        durs.map(d => '<button class="choice dur' + (o.dur === d[0] ? ' on' : '') + '" data-act="dur" data-d="' + d[0] + '">' + d[1] + '</button>').join('') + '</div>' + fieldErr('dur') +
-        '<div class="field"><label class="label" for="logDur">Or minutes in</label><input type="number" min="1" max="600" id="logDur" value="' + (o.dur > 0 ? o.dur : '') + '" placeholder="min" data-bind="dur" style="width:90px"></div>') +
+        durs.map(d => '<button class="choice dur' + (o.dur === d[0] ? ' on' : '') + '" data-act="dur" data-d="' + d[0] + '">' + d[1] + '</button>').join('') + '</div>' + stepper + (capped ? '<div class="small">That is longer than the time since it went in, so it is saved as taken out now.</div>' : '') + fieldErr('dur')) +
     '<div class="label">Why now? (optional)</div>' + tagChoices(o.tag);
   const label = o.when === 'now' ? 'Put in ' + esc(p.name) + ' now' : ready ? 'Save ' + esc(p.name) + ', ' + fmtTime(inTs) : 'Choose when it went in';
   return sheet(head, body, '<button class="btn primary full" data-act="saveLog"' + (blocked || !ready || bad ? ' disabled' : '') + '>' + label + '</button>');
@@ -918,28 +933,33 @@ function overlayEdit(c) {
     '<div class="row"><button class="btn danger" data-act="deleteEntry">Delete</button><button class="btn primary flex" data-act="saveEdit"' + (hasErr(['inTs', 'outTs']) ? ' disabled' : '') + '>Save changes</button></div>');
 }
 
+// What set a craving off can be added once it is over, to the craving and to the pouch it led to.
+function cravTags(o) { return '<div class="label">What set it off? (optional)</div>' + tagChoices(o.tag); }
+function undoLink() { return '<div><button class="link-btn" data-act="undoLast">Undo</button></div>'; }
+
 function overlayCraving() {
   const o = overlay;
   if (o.stage === 'passed') {
     const since = cravings.filter(x => x.outcome === 'passed').length;
-    return sheet({ title: 'Passed.' }, '<div class="body" style="font-size:16px;color:var(--soft)">That is ' + since + ' craving' + (since === 1 ? '' : 's') + ' logged that passed without a pouch.</div>',
+    return sheet({ title: 'Passed.' }, '<div class="body" style="font-size:16px;color:var(--soft)">That is ' + since + ' craving' + (since === 1 ? '' : 's') + ' logged that passed without a pouch.</div>' + undoLink() + cravTags(o),
       '<button class="btn primary full" data-act="close">Done</button>');
   }
   if (o.stage === 'had') {
     return sheet({ title: 'Logged honestly. Your progress stays.' },
-      '<div class="body" style="font-size:15px;color:var(--soft)">One pouch does not undo the time before it. Your record stays, and the plan picks up from here.</div>',
-      '<button class="btn primary full" data-act="cravingLog">Log the pouch</button><button class="btn outline full" data-act="close">Not now</button>');
+      '<div class="body" style="font-size:15px;color:var(--soft)">One pouch does not undo the time before it. Your record stays, and the plan picks up from here.</div>' +
+      '<div class="small">' + esc(o.savedText) + '</div>' + undoLink() + cravTags(o),
+      '<button class="btn primary full" data-act="close">Done</button>');
   }
-  const C = 2 * Math.PI * 15, left = cravLeft(o);
-  return sheet({ title: 'Craving', sub: 'Logged ' + fmtTime(o.ts) },
-    '<div style="display:flex;justify-content:center"><div style="position:relative;width:180px;height:180px">' +
-    '<svg width="180" height="180" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="#1E2125" stroke-width="2.4"/><circle id="cravRing" cx="18" cy="18" r="15" fill="none" stroke="#5EE0B0" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="' + (left / 300 * C).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 18 18)"/></svg>' +
+  const C = 2 * Math.PI * 15, left = cravLeft(o), R = 152;
+  return sheet({ title: 'Craving', sub: 'Started ' + fmtTime(o.ts) },
+    '<div style="display:flex;justify-content:center"><div style="position:relative;width:' + R + 'px;height:' + R + 'px">' +
+    '<svg width="' + R + '" height="' + R + '" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="#1E2125" stroke-width="2.4"/><circle id="cravRing" cx="18" cy="18" r="15" fill="none" stroke="#5EE0B0" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="' + (left / 300 * C).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 18 18)"/></svg>' +
     '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="big" id="cravClock">' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + '</div><div class="small">give it 5 minutes</div></div></div></div>' +
-    '<div class="strong" style="font-size:17px;text-align:center;line-height:1.35">A craving rises, peaks and fades.</div>' +
-    '<div class="body" style="text-align:center">Drink some water, step outside, or change what you are doing. A craving has no fixed length; waiting gives it room to pass. Over the months, urges come less often and less strongly (Ussher 2013).</div>' +
     '<button class="btn quiet full" data-act="cravTimer">' + (o.running ? 'Pause' : left === 300 ? 'Start 5 minutes' : left === 0 ? 'Finished' : 'Resume') + '</button>' +
-    '<div class="label">What set it off? (optional)</div>' + tagChoices(o.tag),
-    '<div class="grid2"><button class="btn accent" data-act="cravPassed">It passed</button><button class="btn outline" data-act="cravHad">I had a pouch</button></div>');
+    '<div class="grid2"><button class="btn accent" data-act="cravPassed">It passed</button><button class="btn outline" data-act="cravHad">I had a pouch</button></div>' + fieldErr('form') +
+    '<div class="strong" style="font-size:17px;text-align:center;line-height:1.35">A craving rises, peaks and fades.</div>' +
+    '<div style="text-align:center"><button class="link-btn" data-act="cravWhy" aria-expanded="' + (o.why ? 'true' : 'false') + '">Why this works</button></div>' +
+    (o.why ? '<div class="body" style="text-align:center">Drink some water, step outside, or change what you are doing. A craving has no fixed length; waiting gives it room to pass. Over the months, urges come less often and less strongly (Ussher 2013).</div>' : ''));
 }
 
 function overlayStillIn(c) {
@@ -1038,6 +1058,7 @@ const actions = {
     a.outTs = Date.now();
     if (persist()) { setStatus('saved'); toast('Out after ' + fmtMin((a.outTs - a.inTs) / MIN), snap); }
     render();
+    setTimeout(() => { if (!overlay) render(); }, JUST_OUT_MS + 500);
   },
   // The card puts a pouch in now, so the "+" button logs an earlier one.
   openLog() { open('log', newLog(context())); },
@@ -1052,9 +1073,10 @@ const actions = {
   addAnother() { open('log', newLog(context(), { productId: overlay.productId })); },
   undoLast() { const s = overlay.snap; close(); if (s) restore(s); },
   pickProduct(t) { touch(); overlay.productId = t.dataset.id; renderOverlay(); },
-  pickTag(t) { touch(); overlay.tag = overlay.tag === t.dataset.t ? null : t.dataset.t; renderOverlay(); },
+  pickTag(t) { touch(); overlay.tag = overlay.tag === t.dataset.t ? null : t.dataset.t; if (overlay.type === 'craving') applyCravTag(); renderOverlay(); },
   when(t) { touch(); overlay.when = t.dataset.w; renderOverlay(); },
   dur(t) { touch(); overlay.dur = Number(t.dataset.d); renderOverlay(); },
+  durStep(t) { touch(); if (overlay.dur > 0) overlay.dur = Math.min(DUR_MAX, Math.max(DUR_MIN, overlay.dur + Number(t.dataset.d))); renderOverlay(); },
   saveLog() {
     const o = overlay, p = settings.products.find(x => x.id === o.productId) || usualProduct(settings);
     const snap = snapshot();
@@ -1109,12 +1131,9 @@ const actions = {
     setStatus('deleted'); toast('Entry deleted', snap, 10000);
     close();
   },
-  openCraving() {
-    const ts = Date.now();
-    cravings.push({ ts });
-    persist();
-    open('craving', { ts, left: 300, endTs: null, running: false, tag: null, stage: 'timer' });
-  },
+  // Opening the sheet saves nothing. A craving is recorded when it ends: "It passed" or "I had a pouch".
+  openCraving() { open('craving', { ts: Date.now(), left: 300, endTs: null, running: false, tag: null, stage: 'timer', why: false }); },
+  cravWhy() { overlay.why = !overlay.why; renderOverlay(); },
   cravTimer() {
     const o = overlay;
     if (o.running) { o.left = cravLeft(o); o.running = false; o.endTs = null; clearInterval(cravingTimer); renderOverlay(); return; }
@@ -1124,9 +1143,32 @@ const actions = {
     renderOverlay();
     cravingTimer = setInterval(cravTick, 1000);
   },
-  cravPassed() { saveCraving('passed'); overlay.stage = 'passed'; clearInterval(cravingTimer); renderOverlay(); },
-  cravHad() { saveCraving('had'); overlay.stage = 'had'; clearInterval(cravingTimer); renderOverlay(); },
-  cravingLog() { actions.openLog(); },
+  cravPassed() {
+    const snap = snapshot();
+    cravings.push({ ts: overlay.ts, outcome: 'passed' });
+    if (!persist()) { revert(snap); return formFail(statusText.text); }
+    clearInterval(cravingTimer);
+    Object.assign(overlay, { stage: 'passed', snap, running: false, endTs: null });
+    renderOverlay();
+  },
+  // "I had a pouch" logs the pouch: the usual product, the time now. A pouch already in is not doubled.
+  cravHad() {
+    const c = context(), snap = snapshot(), p = c.usual;
+    cravings.push({ ts: overlay.ts, outcome: 'had' });
+    let text, entryIn = null;
+    if (c.active) text = 'A pouch is already in, so no second one was logged.';
+    else {
+      const e = { inTs: Date.now(), outTs: null, mg: p.mg, productId: p.id };
+      addEntry(e);
+      entryIn = e.inTs;
+      text = p.name + ' in at ' + fmtTime(e.inTs) + '.';
+    }
+    if (!persist()) { revert(snap); return formFail(statusText.text); }
+    setStatus('saved');
+    clearInterval(cravingTimer);
+    Object.assign(overlay, { stage: 'had', snap, savedText: text, entryIn, running: false, endTs: null });
+    render(); renderOverlay();
+  },
   outAt(t) {
     const a = entries.find(e => e.outTs === null);
     if (!a) return close();
@@ -1223,9 +1265,12 @@ function cravTick() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) cravTick(); });
 
-function saveCraving(outcome) {
-  const cr = cravings.find(x => x.ts === overlay.ts);
-  if (cr) { cr.outcome = outcome; if (overlay.tag) cr.tag = overlay.tag; persist(); }
+// A trigger picked after a craving ends goes on the craving, and on the pouch it led to.
+function applyCravTag() {
+  const o = overlay, cr = cravings.find(x => x.ts === o.ts), e = o.entryIn != null ? findEntry(o.entryIn) : null;
+  if (cr) { if (o.tag) cr.tag = o.tag; else delete cr.tag; }
+  if (e) { if (o.tag) e.tag = o.tag; else delete e.tag; }
+  persist();
 }
 
 document.addEventListener('click', ev => {
@@ -1264,10 +1309,6 @@ document.addEventListener('input', ev => {
     // Take away a message as soon as its field is fixed, without redrawing under the caret.
     const errs = productErrs(overlay);
     $overlay.querySelectorAll('.field-err').forEach(el => { if (!errs[el.id.slice(4)]) { const f = document.querySelector('[aria-describedby="' + el.id + '"]'); if (f) { f.removeAttribute('aria-invalid'); f.removeAttribute('aria-describedby'); } el.remove(); } });
-  }
-  if (overlay.type === 'edit' || (overlay.type === 'log' && k === 'dur')) {
-    // Refresh dependent text without losing focus.
-    if (overlay.type === 'log' && k === 'dur') overlay.dur = Number(t.value) || 0;
   }
 });
 document.addEventListener('change', ev => {

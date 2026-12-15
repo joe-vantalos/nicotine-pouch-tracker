@@ -112,6 +112,10 @@ a { color: inherit; text-decoration: none; }
 .field input, .field select { background: #24282D; border: 1px solid var(--line); border-radius: 12px; height: 44px; padding: 0 10px; font-size: 15px; font-weight: 700; color-scheme: dark; min-width: 0; }
 .field .label { white-space: nowrap; }
 .field input[type="datetime-local"] { font-size: 14px; }
+.stepper { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-radius: 16px; background: var(--raised); padding: 6px; }
+.step-btn { min-width: 72px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: #24282D; color: var(--text); font-size: 15px; font-weight: 800; }
+.step-btn:disabled { opacity: 0.4; }
+.step-val { font-size: 15px; font-weight: 800; }
 .field-err { color: var(--danger); font-size: 13px; font-weight: 700; line-height: 1.35; margin-top: -6px; padding: 0 4px; }
 .field input[aria-invalid="true"] { border-color: var(--danger); }
 .btn.quiet-line { border-color: transparent; color: var(--muted); }
